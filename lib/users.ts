@@ -1,6 +1,6 @@
 import { randomBytes, scrypt as scryptCb, timingSafeEqual } from 'node:crypto'
 import { promisify } from 'node:util'
-import { createServiceClient, hasSupabase } from './supabase'
+import { createServiceClient, hasSupabase, likeExact } from './supabase'
 
 /* ═══════════════════════════════════════════════════════════
    Named admin accounts (migration 012).
@@ -117,7 +117,7 @@ export async function findWithHash(email: string): Promise<(AdminUser & { passwo
   const { data } = await createServiceClient()
     .from('admin_users')
     .select('*')
-    .ilike('email', email.trim())
+    .ilike('email', likeExact(email.trim()))
     .maybeSingle()
   return (data as (AdminUser & { password_hash: string }) | null) ?? null
 }

@@ -1,4 +1,4 @@
-import { createServiceClient, hasSupabase } from './supabase'
+import { createServiceClient, hasSupabase, likeExact } from './supabase'
 import { insertReturningId } from './db'
 import { agentProfileFields } from './agents'
 import type { Contact, ContactRole } from './types'
@@ -75,11 +75,11 @@ export async function ensureContact(seed: ContactSeed): Promise<string | null> {
     existing = (await sb.from('contacts').select('id, roles').eq('phone_norm', norm).limit(1).maybeSingle()).data
   }
   if (!existing && email) {
-    existing = (await sb.from('contacts').select('id, roles').ilike('email', email).limit(1).maybeSingle()).data
+    existing = (await sb.from('contacts').select('id, roles').ilike('email', likeExact(email)).limit(1).maybeSingle()).data
   }
   // With neither to go on, only an exact name counts as the same person.
   if (!existing && !norm && !email) {
-    existing = (await sb.from('contacts').select('id, roles').ilike('name', name).eq('phone_norm', '').eq('email', '').limit(1).maybeSingle()).data
+    existing = (await sb.from('contacts').select('id, roles').ilike('name', likeExact(name)).eq('phone_norm', '').eq('email', '').limit(1).maybeSingle()).data
   }
 
   if (existing) {
@@ -127,7 +127,7 @@ export async function findDuplicate(phone: string, email: string, exceptId?: str
   const norm = normPhone(phone)
   const tries = [
     norm.length >= 8 ? sb.from('contacts').select('*').eq('phone_norm', norm) : null,
-    email ? sb.from('contacts').select('*').ilike('email', email) : null,
+    email ? sb.from('contacts').select('*').ilike('email', likeExact(email)) : null,
   ]
   for (const q of tries) {
     if (!q) continue

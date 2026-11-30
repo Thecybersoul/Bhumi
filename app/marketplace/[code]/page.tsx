@@ -5,7 +5,8 @@ import SiteHeader from '@/components/site/SiteHeader'
 import SiteFooter from '@/components/site/SiteFooter'
 import Icon from '@/components/site/Icon'
 import LeadForm from '@/components/site/LeadForm'
-import { getProperty, getProperties } from '@/lib/db'
+import { getProperty, getProperties, dealValueCr } from '@/lib/db'
+import { jsonLd, siteUrl } from '@/lib/jsonld'
 import { getPropertyType } from '@/lib/content/propertyTypes'
 import { whatsapp } from '@/lib/content/brand'
 import { facts, size, price } from '@/lib/listing'
@@ -35,7 +36,8 @@ export async function generateMetadata({
 }): Promise<Metadata> {
   const { code } = await params
   const { data: p } = await getProperty(code)
-  if (!p) return { title: 'Listing not found' }
+  // A draft listing 404s, so its head must not carry its title either.
+  if (!p || p.status !== 'Live') return { title: 'Listing not found', robots: { index: false } }
 
   const line = [size(p), price(p)].filter(Boolean).join(' · ')
   return {
@@ -56,6 +58,18 @@ export default async function ListingPage({ params }: { params: Promise<{ code: 
   if (!p || p.status !== 'Live') notFound()
 
   const type = getPropertyType(p.property_type)
+  const valueCr = dealValueCr(p)
+  const listingLd = {
+    '@context': 'https://schema.org',
+    '@type': 'RealEstateListing',
+    name: p.title,
+    url: `${siteUrl}/marketplace/${encodeURIComponent(p.code)}`,
+    ...(p.description ? { description: p.description } : {}),
+    ...(p.img_url ? { image: p.img_url } : {}),
+    ...(valueCr
+      ? { offers: { '@type': 'Offer', price: Math.round(valueCr * 1e7), priceCurrency: 'INR' } }
+      : {}),
+  }
   const enquiry = whatsapp(`Hi Bhumi Estates — I'm interested in ${p.code} (${p.title}).`)
 
   return (
@@ -76,7 +90,8 @@ export default async function ListingPage({ params }: { params: Promise<{ code: 
                 {p.img_url && (
                   <img
                     src={p.img_url}
-                    alt=""
+                    alt={[p.title, p.location].filter(Boolean).join(', ')}
+                    fetchPriority="high"
                     className="listing__photo"
                     width={1200}
                     height={800}
@@ -159,6 +174,7 @@ export default async function ListingPage({ params }: { params: Promise<{ code: 
       </main>
 
       <SiteFooter />
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLd(listingLd) }} />
     </>
   )
 }

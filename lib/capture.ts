@@ -391,7 +391,20 @@ export async function claimBatch(limit: number, by: string): Promise<{ batch_id:
   const { data: batch, error } = await sb.from('capture_batches').insert({ claimed_by: by, messages: take.length }).select('id').single()
   if (error) throw new Error(error.message)
   const now = new Date().toISOString()
-  await sb.from('wa_messages').update({ state: 'claimed', batch_id: batch.id, claimed_at: now }).in('id', take.map((r) => r.id))
+  /* Only rows still queued are ours: a run that overlaps this one may
+     have claimed some of them between the read and this write. */
+  const { data: won, error: claimErr } = await sb
+    .from('wa_messages')
+    .update({ state: 'claimed', batch_id: batch.id, claimed_at: now })
+    .in('id', take.map((r) => r.id))
+    .eq('state', 'queued')
+    .select('id')
+  if (claimErr) throw new Error(claimErr.message)
+  const ours = new Set((won ?? []).map((r) => r.id as string))
+  const mine = take.filter((r) => ours.has(r.id))
+  take.length = 0
+  take.push(...mine)
+  if (!take.length) return { batch_id: null, threads: [], remaining: 0 }
 
   const grouped = new Map<string, typeof take>()
   for (const r of take) grouped.set(r.thread_id, [...(grouped.get(r.thread_id) ?? []), r])
@@ -445,7 +458,9 @@ export async function finishBatch(batchId: string, items: FinishItem[], summary:
     if (!ids.length) continue
     ids.forEach((x) => seen.add(x))
     const line = [it.note, (it.records ?? []).map((r) => `${r.type} ${r.label ?? r.id}`).join(', ')].filter(Boolean).join(' · ').slice(0, 500)
-    await sb.from('wa_messages').update({ state: it.outcome === 'filed' ? 'filed' : 'skipped', outcome: line, claimed_at: null }).in('id', ids).eq('batch_id', batchId)
+    const { error } = await sb.from('wa_messages').update({ state: it.outcome === 'filed' ? 'filed' : 'skipped', outcome: line, claimed_at: null }).in('id', ids).eq('batch_id', batchId)
+    // Failing here and letting the run retry beats re-queuing messages it already filed.
+    if (error) throw new Error(`Could not record the outcome: ${error.message}`)
     records.push(...(it.records ?? []))
   }
   // Anything the run didn't mention goes back once, then is set aside.

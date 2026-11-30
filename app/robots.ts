@@ -8,9 +8,9 @@ export default function robots(): MetadataRoute.Robots {
       {
         userAgent: '*',
         allow: '/',
-        // Campaign pages should not compete with the canonical
-        // pages in organic search, and the admin is not public.
-        disallow: ['/admin', '/api/'],
+        // The admin, the API and the installable ERP app (/app) are not
+        // public pages.
+        disallow: ['/admin', '/api/', '/app'],
       },
     ],
     sitemap: `${base}/sitemap.xml`,

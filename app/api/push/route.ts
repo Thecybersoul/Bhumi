@@ -44,14 +44,30 @@ export async function GET(req: NextRequest) {
   return NextResponse.json({ publicKey: keys.publicKey, subscribed })
 }
 
+/* The server POSTs every notification to this URL, so it must be a real
+   browser push service, not any https host (which would let a caller make
+   the server send requests wherever they like). */
+const PUSH_HOSTS = [/^fcm\.googleapis\.com$/, /^web\.push\.apple\.com$/, /^updates\.push\.services\.mozilla\.com$/, /\.notify\.windows\.com$/]
+function isPushService(endpoint: string): boolean {
+  try {
+    const u = new URL(endpoint)
+    return u.protocol === 'https:' && PUSH_HOSTS.some((h) => h.test(u.hostname))
+  } catch {
+    return false
+  }
+}
+
 export async function POST(req: NextRequest) {
   const g = await guard()
   if (g.error) return g.error
   const body = await req.json().catch(() => null)
   const sub = body?.subscription
-  if (!sub?.endpoint || !sub?.keys?.p256dh || !sub?.keys?.auth || !/^https:\/\//.test(sub.endpoint)) {
+  if (!sub?.endpoint || !sub?.keys?.p256dh || !sub?.keys?.auth || !isPushService(sub.endpoint)) {
     return NextResponse.json({ error: 'A push subscription is required' }, { status: 400 })
   }
+  // An endpoint belongs to one device; never move someone else's to this account.
+  const { data: owner } = await createServiceClient().from('push_subscriptions').select('user_id').eq('endpoint', sub.endpoint).maybeSingle()
+  if (owner && owner.user_id !== g.me.id) return NextResponse.json({ error: 'That device is registered to another account.' }, { status: 409 })
   const { error } = await createServiceClient()
     .from('push_subscriptions')
     .upsert(

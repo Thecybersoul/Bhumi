@@ -180,7 +180,16 @@ export async function publish(postId: string, by: string): Promise<IgPost> {
   const post = p as IgPost
   if (post.status === 'published') return post
   if (!post.video_url && !post.image_urls.length) throw new Error('Add at least one photo (or a video) first.')
-  await sb.from('ig_posts').update({ status: 'publishing', error: '', approved_by: post.approved_by ?? by }).eq('id', postId)
+  /* Claim the post atomically. Two runs (the 5-minute job overlapping a
+     slow reel, or a tap on Approve while it is due) would otherwise both
+     reach media_publish and post it to the public account twice. */
+  const { data: claimed } = await sb
+    .from('ig_posts')
+    .update({ status: 'publishing', error: '', approved_by: post.approved_by ?? by, updated_at: new Date().toISOString() })
+    .eq('id', postId)
+    .not('status', 'in', '(publishing,published)')
+    .select('id')
+  if (!claimed?.length) throw new Error('This post is already being published.')
   try {
     const u = a.ig_user_id
     let creation: string
@@ -222,6 +231,14 @@ export async function publish(postId: string, by: string): Promise<IgPost> {
 /** Publish approved posts whose time has come. Called by the 5-minute reminders job. */
 export async function publishDue() {
   if (!igConfigured()) return 0
+  /* A run that died mid-publish (function timeout) leaves the post
+     'publishing' forever. Mark it failed rather than retrying: it may
+     have reached Instagram, so a person checks before publishing again. */
+  await db()
+    .from('ig_posts')
+    .update({ status: 'failed', error: 'Stopped while publishing. Check Instagram before trying again.', updated_at: new Date().toISOString() })
+    .eq('status', 'publishing')
+    .lt('updated_at', new Date(Date.now() - 15 * 60_000).toISOString())
   const { data } = await db().from('ig_posts').select('id,approved_by').eq('status', 'scheduled').lte('scheduled_at', new Date().toISOString()).limit(5)
   let n = 0
   for (const p of data ?? []) {

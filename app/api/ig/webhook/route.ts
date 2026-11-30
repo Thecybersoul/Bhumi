@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { hubSigned } from '@/lib/meta-signed'
+import { safeEqual } from '@/lib/session'
 import { captureReady, ingest } from '@/lib/capture'
 import { usernameFor } from '@/lib/instagram'
 
@@ -12,7 +13,7 @@ export const dynamic = 'force-dynamic'
 export function GET(req: NextRequest) {
   const p = req.nextUrl.searchParams
   const expected = process.env.IG_VERIFY_TOKEN || process.env.WA_VERIFY_TOKEN
-  if (expected && p.get('hub.mode') === 'subscribe' && p.get('hub.verify_token') === expected) return new NextResponse(p.get('hub.challenge') ?? '', { status: 200 })
+  if (expected && p.get('hub.mode') === 'subscribe' && safeEqual(p.get('hub.verify_token') ?? '', expected)) return new NextResponse(p.get('hub.challenge') ?? '', { status: 200 })
   return new NextResponse('Forbidden', { status: 403 })
 }
 

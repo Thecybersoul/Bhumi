@@ -11,7 +11,10 @@ import Icon from '@/components/site/Icon'
 function LoginForm() {
   const router = useRouter()
   const params = useSearchParams()
-  const next = params.get('next') || '/admin/dashboard'
+  // Only an admin path on this site: a crafted ?next=https://… or //host
+  // would otherwise send someone to a lookalike page right after sign-in.
+  const asked = params.get('next') ?? ''
+  const next = /^\/admin(\/|$|\?)/.test(asked) ? asked : '/admin/dashboard'
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
 

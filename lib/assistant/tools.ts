@@ -700,23 +700,48 @@ const MAX_INLINE_BYTES = 3 * 1024 * 1024
 export const MAX_UPLOAD_LINK_BYTES = 10 * 1024 * 1024
 const SOURCE_FETCH_TIMEOUT_MS = 15_000
 
+/** IPv4 private, loopback, link-local (incl. the cloud metadata IP
+    169.254.169.254), CGNAT, benchmark and IETF-reserved ranges. */
+function isBlockedV4(ip: string): boolean {
+  const parts = ip.split('.').map(Number)
+  if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return true
+  const [a, b, c] = parts
+  return (
+    a === 0 || a === 10 || a === 127 || a >= 224 ||
+    (a === 100 && b >= 64 && b <= 127) ||
+    (a === 169 && b === 254) ||
+    (a === 172 && b >= 16 && b <= 31) ||
+    (a === 192 && b === 0 && c === 0) ||
+    (a === 192 && b === 168) ||
+    (a === 198 && (b === 18 || b === 19))
+  )
+}
+
 function isBlockedIp(ip: string): boolean {
-  if (ip.includes(':')) {
-    const lower = ip.toLowerCase()
-    if (lower === '::1' || lower.startsWith('fe80:') || lower.startsWith('fc') || lower.startsWith('fd')) return true
-    return lower.startsWith('::ffff:') && isBlockedIp(lower.slice(7))
+  if (!ip.includes(':')) return isBlockedV4(ip)
+  const lower = ip.toLowerCase().replace(/^\[|\]$/g, '')
+  if (lower === '::' || lower === '::1') return true
+  if (/^(fe[89ab]|fc|fd|ff)/.test(lower)) return true
+  // IPv4-mapped, in either the dotted (::ffff:1.2.3.4) or hex (::ffff:7f00:1) form.
+  const mapped = /^::ffff:(.+)$/.exec(lower)?.[1]
+  if (mapped) {
+    if (mapped.includes('.')) return isBlockedV4(mapped)
+    const m = /^([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(mapped)
+    if (!m) return true
+    const hi = parseInt(m[1], 16)
+    const lo = parseInt(m[2], 16)
+    return isBlockedV4(`${hi >> 8}.${hi & 255}.${lo >> 8}.${lo & 255}`)
   }
-  const [a, b] = ip.split('.').map(Number)
-  if (ip.split('.').length !== 4 || [a, b].some(Number.isNaN)) return true
-  return a === 127 || a === 10 || a === 0 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 169 && b === 254) || (a === 100 && b >= 64 && b <= 127)
+  return false
 }
 
 /** Fetches a chat-given URL server-side so the model never has to type
-    bytes. Hardened against SSRF: https only, no redirects, every
-    resolved address checked against private/loopback/link-local
-    ranges (which also blocks the cloud metadata IP, 169.254.169.254),
-    a byte cap enforced while streaming (a lying Content-Length does
-    not help it through), and a timeout. */
+    bytes. Hardened against SSRF: https only, no redirects, and the
+    address is checked inside the connection's own DNS lookup, so the
+    name cannot resolve to a public IP for the check and an internal one
+    for the request (DNS rebinding). A byte cap is enforced while
+    streaming (a lying Content-Length does not help it through), and
+    there is a timeout. */
 async function fetchSourceUrl(url: string, maxBytes: number): Promise<{ bytes: Buffer; mime: string } | { error: string }> {
   let parsed: URL
   try {
@@ -725,43 +750,65 @@ async function fetchSourceUrl(url: string, maxBytes: number): Promise<{ bytes: B
     return { error: 'source_url is not a valid URL.' }
   }
   if (parsed.protocol !== 'https:') return { error: 'source_url must be https://.' }
-  const { lookup } = await import('node:dns/promises')
-  let addresses: { address: string }[]
-  try {
-    addresses = await lookup(parsed.hostname, { all: true })
-  } catch {
-    return { error: 'Could not resolve that host.' }
-  }
-  if (!addresses.length || addresses.some((a) => isBlockedIp(a.address))) return { error: 'That host resolves to a private or internal address and cannot be fetched.' }
+  const https = await import('node:https')
+  const dns = await import('node:dns')
+  const BLOCKED = 'That host resolves to a private or internal address and cannot be fetched.'
 
-  const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), SOURCE_FETCH_TIMEOUT_MS)
-  try {
-    const res = await fetch(parsed.toString(), { signal: controller.signal, redirect: 'manual' })
-    if (res.status >= 300 && res.status < 400) return { error: 'That URL redirects; pass the final https:// address directly.' }
-    if (!res.ok) return { error: `Fetching source_url failed (HTTP ${res.status}).` }
-    const len = Number(res.headers.get('content-length') ?? 0)
-    if (len > maxBytes) return { error: `That file is ${(len / 1048576).toFixed(1)} MB, over the ${(maxBytes / 1048576).toFixed(0)} MB limit.` }
-    const reader = res.body?.getReader()
-    if (!reader) return { error: 'No content received from source_url.' }
-    const chunks: Buffer[] = []
-    let total = 0
-    for (;;) {
-      const { done, value } = await reader.read()
-      if (done) break
-      total += value.length
-      if (total > maxBytes) {
-        await reader.cancel()
-        return { error: `That file is over the ${(maxBytes / 1048576).toFixed(0)} MB limit.` }
-      }
-      chunks.push(Buffer.from(value))
+  return new Promise((resolve) => {
+    let settled = false
+    const done = (r: { bytes: Buffer; mime: string } | { error: string }) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      resolve(r)
     }
-    return { bytes: Buffer.concat(chunks), mime: res.headers.get('content-type') || '' }
-  } catch (e) {
-    return { error: (e as Error).name === 'AbortError' ? 'Fetching source_url timed out.' : (e as Error).message }
-  } finally {
-    clearTimeout(timer)
-  }
+    const req = https.get(
+      parsed,
+      {
+        lookup: (host, opts, cb) => {
+          dns.lookup(host, { all: true }, (err, addrs) => {
+            if (err) return cb(err, '', 4)
+            if (!addrs.length || addrs.some((a) => isBlockedIp(a.address))) return cb(new Error(BLOCKED), '', 4)
+            if ((opts as { all?: boolean }).all) return (cb as unknown as (e: null, a: typeof addrs) => void)(null, addrs)
+            cb(null, addrs[0].address, addrs[0].family)
+          })
+        },
+      },
+      (res) => {
+        const status = res.statusCode ?? 0
+        if (status >= 300 && status < 400) {
+          res.resume()
+          return done({ error: 'That URL redirects; pass the final https:// address directly.' })
+        }
+        if (status < 200 || status >= 300) {
+          res.resume()
+          return done({ error: `Fetching source_url failed (HTTP ${status}).` })
+        }
+        const len = Number(res.headers['content-length'] ?? 0)
+        if (len > maxBytes) {
+          res.destroy()
+          return done({ error: `That file is ${(len / 1048576).toFixed(1)} MB, over the ${(maxBytes / 1048576).toFixed(0)} MB limit.` })
+        }
+        const chunks: Buffer[] = []
+        let total = 0
+        res.on('data', (chunk: Buffer) => {
+          total += chunk.length
+          if (total > maxBytes) {
+            res.destroy()
+            return done({ error: `That file is over the ${(maxBytes / 1048576).toFixed(0)} MB limit.` })
+          }
+          chunks.push(chunk)
+        })
+        res.on('end', () => done({ bytes: Buffer.concat(chunks), mime: String(res.headers['content-type'] ?? '') }))
+        res.on('error', (e) => done({ error: e.message }))
+      },
+    )
+    req.on('error', (e) => done({ error: e.message === BLOCKED ? BLOCKED : `Could not fetch source_url: ${e.message}` }))
+    const timer = setTimeout(() => {
+      req.destroy()
+      done({ error: 'Fetching source_url timed out.' })
+    }, SOURCE_FETCH_TIMEOUT_MS)
+  })
 }
 
 /** Uploads a file through the ERP's own two-step document upload

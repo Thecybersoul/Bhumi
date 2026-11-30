@@ -6,6 +6,7 @@ import SiteFooter from '@/components/site/SiteFooter'
 import Icon from '@/components/site/Icon'
 import LeadForm from '@/components/site/LeadForm'
 import { insights, getInsight } from '@/lib/content/insights'
+import { jsonLd, siteUrl } from '@/lib/jsonld'
 
 export function generateStaticParams() {
   return insights.map((i) => ({ slug: i.slug }))
@@ -23,7 +24,13 @@ export async function generateMetadata({
     title: insight.title,
     description: insight.excerpt.slice(0, 180),
     alternates: { canonical: `/insights/${insight.slug}` },
-    openGraph: { type: 'article', publishedTime: insight.published },
+    openGraph: {
+      type: 'article',
+      title: insight.title,
+      description: insight.excerpt.slice(0, 180),
+      url: `/insights/${insight.slug}`,
+      publishedTime: insight.published,
+    },
   }
 }
 
@@ -33,14 +40,20 @@ export default async function InsightPage({ params }: { params: Promise<{ slug: 
   if (!insight) notFound()
   const more = insights.filter((i) => i.slug !== slug).slice(0, 3)
 
-  const jsonLd = {
+  const articleLd = {
     '@context': 'https://schema.org',
     '@type': 'Article',
     headline: insight.title,
     description: insight.excerpt,
     datePublished: insight.published,
     author: { '@type': 'Organization', name: insight.author },
-    publisher: { '@type': 'Organization', name: 'Bhumi Estates' },
+    mainEntityOfPage: `${siteUrl}/insights/${insight.slug}`,
+    image: `${siteUrl}/opengraph-image.png`,
+    publisher: {
+      '@type': 'Organization',
+      name: 'Bhumi Estates',
+      logo: { '@type': 'ImageObject', url: `${siteUrl}/icons/icon-512.png` },
+    },
   }
 
   return (
@@ -151,7 +164,7 @@ export default async function InsightPage({ params }: { params: Promise<{ slug: 
       </main>
 
       <SiteFooter />
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLd(articleLd) }} />
     </>
   )
 }

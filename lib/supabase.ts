@@ -32,3 +32,10 @@ export function createServiceClient(): SupabaseClient {
   if (!url || !key) throw new Error('Missing Supabase service env vars')
   return createClient(url, key)
 }
+
+/** A value for `.ilike()` that matches itself only: `%`, `_` and `\` are
+    LIKE wildcards, so an email such as `ravi_k@x.com` (or a hostile `%`)
+    would otherwise match other people's rows. */
+export function likeExact(value: string): string {
+  return value.replace(/[\%_]/g, (c) => `\${c}`)
+}

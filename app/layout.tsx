@@ -1,14 +1,34 @@
 import type { Metadata, Viewport } from 'next'
+import { Fraunces, Inter, JetBrains_Mono } from 'next/font/google'
 import './globals.css'
 import './components.css'
 import WhatsAppFloat from '@/components/WhatsAppFloat'
 import { brand } from '@/lib/content/brand'
+import { jsonLd } from '@/lib/jsonld'
 
 /* www, because that is where the site actually answers — the bare
    domain 308s to it. Every absolute url built from this is one a
    crawler fetches directly: og:image above all, which some scrapers
    will not follow a redirect for. Keep NEXT_PUBLIC_SITE_URL, if it is
    set at all, on the same host. */
+/* Self-hosted at build time by next/font: no render-blocking request to
+   fonts.googleapis.com, and size-adjusted fallbacks keep layout steady
+   while they load. globals.css reads the three variables. */
+const fraunces = Fraunces({
+  subsets: ['latin'],
+  style: ['normal', 'italic'],
+  axes: ['opsz'],
+  variable: '--font-fraunces',
+  display: 'swap',
+})
+const inter = Inter({ subsets: ['latin'], variable: '--font-inter', display: 'swap' })
+const jetbrains = JetBrains_Mono({
+  subsets: ['latin'],
+  weight: ['400', '500'],
+  variable: '--font-jetbrains',
+  display: 'swap',
+})
+
 const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || 'https://www.bhumiestates.in'
 
 /* The one line that names the firm: the browser tab, og:title and
@@ -92,7 +112,11 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
        deliberate (see html { scroll-behavior: smooth } in globals.css),
        so it does not fight it during route transitions and does not
        print the warning asking for exactly this attribute. */
-    <html lang="en-IN" data-scroll-behavior="smooth">
+    <html
+      lang="en-IN"
+      data-scroll-behavior="smooth"
+      className={`${fraunces.variable} ${inter.variable} ${jetbrains.variable}`}
+    >
       <body>
         <a href="#main" className="skip-link">
           Skip to content
@@ -101,7 +125,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <WhatsAppFloat />
         <script
           type="application/ld+json"
-          dangerouslySetInnerHTML={{ __html: JSON.stringify(organisationJsonLd) }}
+          dangerouslySetInnerHTML={{ __html: jsonLd(organisationJsonLd) }}
         />
       </body>
     </html>

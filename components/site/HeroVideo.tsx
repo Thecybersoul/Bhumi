@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 /* Shared aerial footage used behind every hero — the corridors we
    source, the land we grade, the identity we build on top of it.
@@ -18,10 +18,18 @@ export default function HeroVideo({
   poster?: string
 }) {
   const ref = useRef<HTMLVideoElement>(null)
+  /* The source is attached only after mount, and never for reduced
+     motion: CSS hiding the element does not stop the browser fetching
+     the whole file, and the poster carries the hero until then. */
+  const [play, setPlay] = useState(false)
 
   useEffect(() => {
-    if (ref.current) ref.current.playbackRate = 0.65
+    setPlay(!window.matchMedia('(prefers-reduced-motion: reduce)').matches)
   }, [])
+
+  useEffect(() => {
+    if (play && ref.current) ref.current.playbackRate = 0.65
+  }, [play])
 
   return (
     <video
@@ -31,11 +39,11 @@ export default function HeroVideo({
       muted
       loop
       playsInline
-      preload="auto"
+      preload={play ? 'auto' : 'none'}
       poster={poster}
       aria-hidden="true"
     >
-      <source src={src} type={src.endsWith('.webm') ? 'video/webm' : 'video/mp4'} />
+      {play && <source src={src} type={src.endsWith('.webm') ? 'video/webm' : 'video/mp4'} />}
     </video>
   )
 }

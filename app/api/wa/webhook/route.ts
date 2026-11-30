@@ -3,6 +3,7 @@ import { after, NextRequest, NextResponse } from 'next/server'
 import { captureReady, ingest, type IncomingMessage, type Kind } from '@/lib/capture'
 import { accountByPhoneId, storeMedia } from '@/lib/wa'
 import { createServiceClient } from '@/lib/supabase'
+import { safeEqual } from '@/lib/session'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 60
@@ -23,7 +24,7 @@ export const maxDuration = 60
 export function GET(req: NextRequest) {
   const p = req.nextUrl.searchParams
   const expected = process.env.WA_VERIFY_TOKEN
-  if (expected && p.get('hub.mode') === 'subscribe' && p.get('hub.verify_token') === expected) {
+  if (expected && p.get('hub.mode') === 'subscribe' && safeEqual(p.get('hub.verify_token') ?? '', expected)) {
     return new NextResponse(p.get('hub.challenge') ?? '', { status: 200 })
   }
   return new NextResponse('Forbidden', { status: 403 })
