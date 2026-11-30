@@ -6,7 +6,7 @@ import { colors, radius, space, text } from '@/lib/theme'
 import { budget, CONTACT_ROLES, stageLabel, TYPE_LABEL, waUrl } from '@/lib/leads'
 import { openUrl } from '@/lib/links'
 import { AGENT_SPECIALTIES, AGENT_STATUSES, agentShareLakh, lakh, type DealMoney, type Involvement } from '@/lib/agents'
-import { uploadDocument, type PickedFile } from '@/lib/documents'
+import { uploadAll, type PickedFile } from '@/lib/documents'
 import type { Contact, Lead, Property } from '@/lib/types'
 import { Badge, Card, ErrorBanner, LoadingScreen, Screen } from '@/components/ui'
 import { Button, SectionTitle, TextField } from '@/components/form'
@@ -129,7 +129,7 @@ export default function ContactScreen() {
       if (isNew) {
         const r = await api.post<{ id?: string }>('/api/contacts', body)
         if (r.id) {
-          for (const f of files) await uploadDocument(api, f, { entity_type: 'contact', entity_id: r.id, entity_label: name.trim(), category: fileCat })
+          await uploadAll(api, files, { entity_type: 'contact', entity_id: r.id, entity_label: name.trim(), category: fileCat })
           router.replace({ pathname: '/contact/[id]', params: { id: r.id } })
         } else router.back()
         return

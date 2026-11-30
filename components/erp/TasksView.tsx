@@ -7,7 +7,7 @@ import { api, fromLocalInput, toLocalInput, type Audited, type Doc } from './lib
 import { Avatar, Banner, ByLine, Chips, Empty, Field, Loading, Pill, RecordLink } from './ui'
 import { EntityPicker, NO_LINK, type LinkValue } from './records'
 import { PeoplePanel } from './contacts'
-import { DocRow, DocumentsPanel, uploadDocument } from './documents'
+import { DocRow, DocumentsPanel, uploadAll } from './documents'
 
 type Priority = 'Low' | 'Normal' | 'High'
 const PRIORITIES: Priority[] = ['Low', 'Normal', 'High']
@@ -112,9 +112,7 @@ export default function TasksView() {
     title.trim() &&
     run('add', async () => {
       const out = await api.post<{ id?: string }>('/api/tasks', { title: title.trim(), due_at: due || undefined, priority, ...forTask(related) })
-      if (taskFiles.length && out.id) {
-        for (const f of taskFiles) await uploadDocument(f, { entity_type: 'task', entity_id: out.id, entity_label: title.trim().slice(0, 60), category: 'Attachment' })
-      }
+      if (taskFiles.length && out.id) await uploadAll(taskFiles, { entity_type: 'task', entity_id: out.id, entity_label: title.trim().slice(0, 60), category: 'Attachment' })
       setTaskFiles([])
       setTitle('')
       setDue('')
@@ -139,9 +137,7 @@ export default function TasksView() {
     run('note', async () => {
       const body = noteBody.trim()
       const out = await api.post<{ id?: string }>('/api/notes', { body, ...forTask(noteRel) })
-      if (noteFiles.length && out.id) {
-        for (const f of noteFiles) await uploadDocument(f, { entity_type: 'note', entity_id: out.id, entity_label: (noteRel.entity_label || body).slice(0, 60), category: 'Attachment' })
-      }
+      if (noteFiles.length && out.id) await uploadAll(noteFiles, { entity_type: 'note', entity_id: out.id, entity_label: (noteRel.entity_label || body).slice(0, 60), category: 'Attachment' })
       setNoteBody('')
       setNoteRel(NO_LINK)
       setNoteFiles([])

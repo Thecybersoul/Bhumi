@@ -98,9 +98,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email, password, client: 'app' }),
       })
-      const body = await res.json()
+      // A gateway error (502/504) answers with HTML: report the status, not "no connection".
+      const body = await res.json().catch(() => ({}))
       if (!res.ok || !body.token) {
-        setError(body.error ?? 'Sign in failed')
+        setError(body.error ?? `Sign in failed (${res.status}). Try again in a minute.`)
         return false
       }
       await storage.set(TOKEN_KEY, body.token)

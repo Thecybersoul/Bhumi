@@ -14,7 +14,7 @@ import { ContactPickerSheet, PeoplePanel } from '@/components/contacts'
 import { AgentsPanel } from '@/components/agents'
 import { PendingFiles, RelatedTasks } from '@/components/leadPanels'
 import { DateChips } from '@/components/crmDate'
-import { uploadDocument, type PickedFile } from '@/lib/documents'
+import { uploadAll, type PickedFile } from '@/lib/documents'
 import type { ApiResult, CommissionType, PropertyTransaction, Representing, TransactionStage } from '@/lib/types'
 
 const STAGES: TransactionStage[] = ['Enquiry', 'Negotiation', 'Agreement', 'Registration', 'Closed']
@@ -150,7 +150,7 @@ export default function TransactionScreen() {
       if (isNew) {
         const r = await api.post<{ id?: string; reference?: string }>('/api/transactions', body)
         if (r.id) {
-          for (const f of files) await uploadDocument(api, f, { entity_type: 'transaction', entity_id: r.id, entity_label: `${r.reference ?? ''} · ${label.trim()}`, category: fileCat })
+          await uploadAll(api, files, { entity_type: 'transaction', entity_id: r.id, entity_label: `${r.reference ?? ''} · ${label.trim()}`, category: fileCat })
           // Straight into the new deal, where its documents and people live.
           router.replace({ pathname: '/transaction/[id]', params: { id: r.id } })
           return

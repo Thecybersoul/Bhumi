@@ -1,3 +1,4 @@
+import { Alert } from 'react-native'
 import type { useApi } from './api'
 
 /* Client half of /api/documents. An upload is three steps and the
@@ -88,4 +89,29 @@ export const CATEGORIES: Record<DocEntity, string[]> = {
   meeting: ['Minutes', 'Photos', 'Other'],
   task: ['Attachment'],
   general: ['Other'],
+}
+
+/** Upload the files picked on a "new" form against the record just
+    created. Never throws: the record is already saved, so a failed file
+    must not look like a failed save (the form would stay on "new" and a
+    second Save would create the record twice). Failures are reported
+    once, and the caller carries on to the saved record. */
+export async function uploadAll(
+  api: Api,
+  files: PickedFile[],
+  target: { entity_type: DocEntity; entity_id: string; entity_label: string; category: string }
+): Promise<number> {
+  const failed: string[] = []
+  for (const f of files) {
+    try {
+      await uploadDocument(api, f, target)
+    } catch (e) {
+      failed.push(`${f.name}: ${(e as Error).message}`)
+    }
+  }
+  if (failed.length) {
+    const n = failed.length === 1 ? 'One file' : `${failed.length} files`
+    Alert.alert('Saved', `${n} could not be uploaded; add ${failed.length === 1 ? 'it' : 'them'} again from Documents on the record.\n\n${failed.join('\n')}`)
+  }
+  return failed.length
 }

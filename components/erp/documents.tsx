@@ -314,9 +314,26 @@ export function PendingDocs({
   )
 }
 
-/** Upload files held by PendingDocs against the record just created. */
+/** Upload files held by PendingDocs against the record just created.
+
+    Never throws: the record is already saved, so a failed file must not
+    look like a failed save (the editor would stay on "New" and a second
+    Save would create the record twice). Failures are reported once, and
+    the caller carries on to the saved record, where they can be re-added. */
 export async function uploadAll(files: File[], target: { entity_type: DocEntity; entity_id: string; entity_label: string; category: string }) {
-  for (const f of files) await uploadDocument(f, target)
+  const failed: string[] = []
+  for (const f of files) {
+    try {
+      await uploadDocument(f, target)
+    } catch (e) {
+      failed.push(`${f.name}: ${(e as Error).message}`)
+    }
+  }
+  if (failed.length) {
+    const n = failed.length === 1 ? 'One file' : `${failed.length} files`
+    window.alert(`Saved. ${n} could not be uploaded; add ${failed.length === 1 ? 'it' : 'them'} again from Documents on the record.\n\n${failed.join('\n')}`)
+  }
+  return failed.length
 }
 
 /** "Documents · 3" in a record's header — jumps to its Documents card,

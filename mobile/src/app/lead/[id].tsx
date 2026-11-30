@@ -18,7 +18,7 @@ import {
   TYPE_LABEL,
   whenShort,
 } from '@/lib/leads'
-import { uploadDocument, type PickedFile } from '@/lib/documents'
+import { uploadAll, type PickedFile } from '@/lib/documents'
 import type { Contact, Lead } from '@/lib/types'
 import { Badge, Card, ErrorBanner, LoadingScreen, Screen } from '@/components/ui'
 import { Button, Chips, SectionTitle, TextField } from '@/components/form'
@@ -164,7 +164,7 @@ export default function LeadScreen() {
       if (isNew) {
         const r = await api.post<{ id?: string }>('/api/leads', { ...body(), kind: intent === 'Sell' ? 'Listing request' : 'Enquiry', ...(contact ? { contact_id: contact.id } : {}) })
         if (r.id) {
-          for (const f of files) await uploadDocument(api, f, { entity_type: 'lead', entity_id: r.id, entity_label: name.trim(), category: fileCat })
+          await uploadAll(api, files, { entity_type: 'lead', entity_id: r.id, entity_label: name.trim(), category: fileCat })
           router.replace({ pathname: '/lead/[id]', params: { id: r.id } })
         } else router.back()
         return

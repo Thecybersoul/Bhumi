@@ -49,6 +49,7 @@ export default function ChatThread() {
   const [error, setError] = useState<string | null>(null)
   const [preview, setPreview] = useState<{ url: string; name: string } | null>(null)
   const scroller = useRef<ScrollView>(null)
+  const lastSend = useRef<{ body: string; at: number } | null>(null)
   const box = useRef<TextInput>(null)
   /* Builds without the speech module: the keyboard's own mic does it. */
   const [keyboardMic, setKeyboardMic] = useState(false)
@@ -135,6 +136,10 @@ export default function ChatThread() {
   async function send() {
     const body = input.trim()
     if ((!body && !files.length) || uploading) return
+    // A double tap fires before setInput('') re-renders, with the same text: send it once.
+    const now = Date.now()
+    if (lastSend.current && lastSend.current.body === body && !files.length && now - lastSend.current.at < 1500) return
+    lastSend.current = { body, at: now }
     if (voice.listening) voice.cancel()
     const tempId = `tmp-${Date.now()}`
     const draft: ChatMessage = {

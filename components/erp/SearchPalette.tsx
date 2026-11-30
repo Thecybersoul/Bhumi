@@ -71,17 +71,23 @@ export default function SearchPalette({ open, onClose }: { open: boolean; onClos
     const term = q.trim()
     if (term.length < 2) return setHits([])
     setBusy(true)
+    // A slow answer for an earlier term must not overwrite the current one.
+    let live = true
     const t = setTimeout(() => {
       api
         .get<{ data: Hit[] }>(`/api/search?q=${encodeURIComponent(term)}`)
         .then((r) => {
+          if (!live) return
           setHits(r.data)
           setAt(0)
         })
-        .catch(() => setHits([]))
-        .finally(() => setBusy(false))
+        .catch(() => live && setHits([]))
+        .finally(() => live && setBusy(false))
     }, 180)
-    return () => clearTimeout(t)
+    return () => {
+      live = false
+      clearTimeout(t)
+    }
   }, [q])
 
   // The rows in display order, plus "ask the assistant" at the end.

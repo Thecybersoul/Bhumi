@@ -10,7 +10,7 @@ import { Button, Chips, TextField } from '@/components/form'
 import { WhenField } from '@/components/when'
 import Ionicons from '@expo/vector-icons/Ionicons'
 import { DocRow, DocumentsPanel, pickFiles, takePhoto } from '@/components/documents'
-import { uploadDocument, type Doc, type PickedFile } from '@/lib/documents'
+import { uploadAll, type Doc, type PickedFile } from '@/lib/documents'
 import { syncReminders } from '@/lib/notify'
 import { PeoplePanel } from '@/components/contacts'
 import { PendingFiles } from '@/components/leadPanels'
@@ -99,9 +99,7 @@ export default function NotesTasksScreen() {
     setBusy('add')
     try {
       const out = await api.post<{ id?: string }>('/api/tasks', { title: title.trim(), due_at: due || undefined, priority, ...linkForTask(related) })
-      if (out.id) {
-        for (const f of taskFiles) await uploadDocument(api, f, { entity_type: 'task', entity_id: out.id, entity_label: title.trim().slice(0, 60), category: 'Attachment' })
-      }
+      if (out.id && taskFiles.length) await uploadAll(api, taskFiles, { entity_type: 'task', entity_id: out.id, entity_label: title.trim().slice(0, 60), category: 'Attachment' })
       setTaskFiles([])
       setTitle('')
       setDue('')
@@ -133,12 +131,18 @@ export default function NotesTasksScreen() {
       syncReminders().catch(() => {})
     } catch (e) {
       setError((e as Error).message)
+      await load() // undo the optimistic date
     }
   }
 
   async function setTaskPriority(t: Task, p: TaskPriority) {
     setTasks((prev) => prev?.map((x) => (x.id === t.id ? { ...x, priority: p } : x)) ?? null)
-    await api.patch(`/api/tasks/${t.id}`, { priority: p }).catch((e) => setError(e.message))
+    try {
+      await api.patch(`/api/tasks/${t.id}`, { priority: p })
+    } catch (e) {
+      setError((e as Error).message)
+      await load() // undo the optimistic chip
+    }
   }
 
   async function toggle(t: Task) {
@@ -191,9 +195,7 @@ export default function NotesTasksScreen() {
       const out = await api.post<{ id?: string }>('/api/notes', { body, ...linkForTask(noteRel) })
       if (noteFiles.length && out.id) {
         const label = (noteRel.entity_label || body).slice(0, 60)
-        for (const f of noteFiles) {
-          await uploadDocument(api, f, { entity_type: 'note', entity_id: out.id, entity_label: label, category: 'Attachment' })
-        }
+        await uploadAll(api, noteFiles, { entity_type: 'note', entity_id: out.id, entity_label: label, category: 'Attachment' })
       }
       setNoteBody('')
       setNoteRel(NO_LINK)

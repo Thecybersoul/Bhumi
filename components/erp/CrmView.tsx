@@ -92,7 +92,8 @@ export default function CrmView() {
       setLeadsDue(due)
       setTxns(t && t.source === 'live' ? t.data : [])
       if (ls.source === 'live') setListings(ls.data)
-      setError(p.error || null)
+      // A failed side read would otherwise show as zeros (no deals, no leads due).
+      setError(p.error || (t === null || l === null ? 'Some figures could not load (deals or leads). Refresh to try again.' : null))
       setProspects(p.data)
       setPcs(pc.data ?? [])
       if (m) setMe(m.user.name)
@@ -105,13 +106,24 @@ export default function CrmView() {
     load()
   }, [load])
 
-  async function run(fn: () => Promise<unknown>) {
+  const [working, setWorking] = useState(false)
+  /** Runs a change, then reloads. On failure the reload also undoes any
+      optimistic edit, so the screen never shows what the server refused.
+      Resolves true on success. */
+  async function run(fn: () => Promise<unknown>): Promise<boolean> {
     setError(null)
+    setWorking(true)
     try {
       await fn()
       await load()
+      return true
     } catch (e) {
-      setError((e as Error).message)
+      const msg = (e as Error).message
+      await load()
+      setError(msg)
+      return false
+    } finally {
+      setWorking(false)
     }
   }
   const patchProspect = (id: string, patch: Partial<Prospect>) => {
@@ -379,9 +391,11 @@ export default function CrmView() {
           lines={byProspect.get(edit.id) ?? []}
           onLinesChanged={load}
           onError={setError}
+          error={error}
+          busy={working}
           listings={listings}
-          onDeal={(l) => { openDeal(edit, l); setEdit(null) }}
-          onLead={() => { makeLead(edit); setEdit(null) }}
+          onDeal={async (l) => { if (await openDeal(edit, l)) setEdit(null) }}
+          onLead={async () => { if (await makeLead(edit)) setEdit(null) }}
           onClose={() => setEdit(null)}
           onSave={(d) => run(async () => { await (d.id ? api.patch(`/api/crm/prospects?id=${d.id}`, d) : api.post('/api/crm/prospects', d)); setEdit(null) })}
           onDelete={(id) => run(async () => { await api.del(`/api/crm/prospects?id=${id}`); setEdit(null) })}
@@ -451,9 +465,14 @@ function ProspectCard({ p, me, lines, onOpen, onStage, onFollowedUp }: { p: Pros
 }
 
 function Drawer({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onClose])
   return (
     <div className="crmOverlay" onClick={onClose}>
-      <aside className="crmDrawer" onClick={(e) => e.stopPropagation()}>
+      <aside className="crmDrawer" role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()}>
         <div className="crmDrawer__head">
           <b>{title}</b>
           <button className="erpBtn ghost sm" onClick={onClose} aria-label="Close"><X size={15} /></button>
@@ -464,7 +483,7 @@ function Drawer({ title, onClose, children }: { title: string; onClose: () => vo
   )
 }
 
-function ProspectPanel({ p, me, lines, onLinesChanged, onError, listings, onDeal, onLead, onClose, onSave, onDelete }: { p: Prospect; me: string; lines: ProspectContact[]; onLinesChanged: () => void; onError: (m: string) => void; listings: Parcel[]; onDeal: (l?: Parcel) => void; onLead: () => void; onClose: () => void; onSave: (d: Prospect) => void; onDelete: (id: string) => void }) {
+function ProspectPanel({ p, me, lines, onLinesChanged, onError, error, busy, listings, onDeal, onLead, onClose, onSave, onDelete }: { p: Prospect; me: string; lines: ProspectContact[]; onLinesChanged: () => void; onError: (m: string) => void; error: string | null; busy: boolean; listings: Parcel[]; onDeal: (l?: Parcel) => void; onLead: () => void; onClose: () => void; onSave: (d: Prospect) => void; onDelete: (id: string) => void }) {
   const [d, setD] = useState<Prospect>(p)
   const set = <K extends keyof Prospect>(k: K, v: Prospect[K]) => setD((x) => ({ ...x, [k]: v }))
   const text = (k: keyof Prospect, label: string, full = false) => (
@@ -570,9 +589,11 @@ function ProspectPanel({ p, me, lines, onLinesChanged, onError, listings, onDeal
             <small>A lead keeps their requirement and viewings; a deal tracks the price and commission. Either way it is the same person, and the next date becomes a task.</small>
           </div>
         ) : null}
+        {/* The page banner sits under this drawer, so a failed save is shown here too. */}
+        {error ? <Banner tone="error">{error}</Banner> : null}
         <div className="crmActions">
-          <button className="erpBtn primary" onClick={() => d.name.trim() && onSave(d)} disabled={!d.name.trim()}>Save</button>
-          {p.id ? <button className="erpBtn ghost" onClick={() => confirm(`Delete ${p.name}?`) && onDelete(p.id)}><Trash2 size={14} /> Delete</button> : null}
+          <button className="erpBtn primary" onClick={() => !busy && d.name.trim() && onSave(d)} disabled={busy || !d.name.trim()}>{busy ? 'Saving…' : 'Save'}</button>
+          {p.id ? <button className="erpBtn ghost" disabled={busy} onClick={() => confirm(`Delete ${p.name}?`) && onDelete(p.id)}><Trash2 size={14} /> Delete</button> : null}
         </div>
       </div>
     </Drawer>

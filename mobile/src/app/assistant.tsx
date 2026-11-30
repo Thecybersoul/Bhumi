@@ -136,7 +136,7 @@ function Rich({ value, color = colors.ink }: { value: string; color?: string }) 
 
 export default function AssistantScreen() {
   const api = useApi()
-  const { token, user } = useSession()
+  const { token, user, signOut } = useSession()
   const owner = user?.id ?? ''
   const insets = useSafeAreaInsets()
   const params = useLocalSearchParams<{ q?: string; shared?: string }>()
@@ -252,6 +252,12 @@ export default function AssistantScreen() {
       if (token) r.setRequestHeader('Authorization', `Bearer ${token}`)
       r.onprogress = () => drain(r.responseText)
       r.onload = () => {
+        // This XHR bypasses the shared request(): an expired or revoked token must still return to sign-in.
+        if (r.status === 401 && token) {
+          finish()
+          void signOut()
+          return
+        }
         if (r.status >= 400) {
           let msg = `The assistant is unavailable (${r.status}).`
           try {

@@ -13,7 +13,7 @@ import { EmailButton, EmailLog } from '@/components/google'
 import { PeoplePanel } from '@/components/contacts'
 import { AgentsPanel } from '@/components/agents'
 import { ListingBuyers, PendingFiles, RelatedTasks } from '@/components/leadPanels'
-import { uploadDocument, type PickedFile } from '@/lib/documents'
+import { uploadAll, type PickedFile } from '@/lib/documents'
 import type { ApiResult, Property, PropertyStatus, PropertyTypeSlug, PriceType, Zone } from '@/lib/types'
 
 const TYPES: PropertyTypeSlug[] = ['land-parcels', 'residential', 'villas', 'commercial', 'warehouses', 'large-land-parcels']
@@ -129,7 +129,7 @@ export default function PropertyScreen() {
         const out = await api.post<{ id?: string }>('/api/properties', { ...payload(), use_cases: [], amenities: '', risk: 'Low', img_url: f.img_url || '/img/p1.jpg' })
         // Files picked while filling it in go up now; then straight into the saved listing.
         if (out.id) {
-          for (const file of files) await uploadDocument(api, file, { entity_type: 'property', entity_id: out.id, entity_label: `${f.code.trim()} · ${f.title.trim()}`, category: fileCat })
+          await uploadAll(api, files, { entity_type: 'property', entity_id: out.id, entity_label: `${f.code.trim()} · ${f.title.trim()}`, category: fileCat })
           return router.replace({ pathname: '/property/[id]', params: { id: out.id } })
         }
       } else if (source === 'fallback') {
