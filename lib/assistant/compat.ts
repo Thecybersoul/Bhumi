@@ -1,5 +1,6 @@
 import type Anthropic from '@anthropic-ai/sdk'
 import { documentBytes } from '../document-files'
+import { HAS_TOKEN, PSEUDONYM_NOTE, Pseudonyms, streamReveal } from './pseudonyms'
 import type { ToolContext } from './tools'
 
 /* ═══════════════════════════════════════════════════════════
@@ -123,7 +124,7 @@ async function mediaPart(block: AnyBlock, cache: Map<string, Part>, allowPrivate
 
 const isMedia = (b: AnyBlock) => b.type === 'image' || b.type === 'document'
 
-export async function toChatMessages(system: string, messages: Msg[], allowPrivate = false): Promise<ChatMessage[]> {
+export async function toChatMessages(system: string, messages: Msg[], allowPrivate = false, pseudo = new Pseudonyms()): Promise<ChatMessage[]> {
   const out: ChatMessage[] = [{ role: 'system', content: system }]
   const cache = new Map<string, Part>()
 
@@ -131,16 +132,18 @@ export async function toChatMessages(system: string, messages: Msg[], allowPriva
     const blocks = blocksOf(m.content)
 
     if (m.role === 'assistant') {
-      const text = blocks
-        .filter((b) => b.type === 'text')
-        .map((b) => String(b.text ?? ''))
-        .join('')
+      const text = pseudo.hide(
+        blocks
+          .filter((b) => b.type === 'text')
+          .map((b) => String(b.text ?? ''))
+          .join('')
+      )
       const calls: ToolCall[] = blocks
         .filter((b) => b.type === 'tool_use')
         .map((b) => ({
           id: String(b.id),
           type: 'function',
-          function: { name: String(b.name), arguments: JSON.stringify(b.input ?? {}) },
+          function: { name: String(b.name), arguments: pseudo.hide(JSON.stringify(b.input ?? {})) },
           ...(b.extra_content !== undefined ? { extra_content: b.extra_content } : {}),
         }))
       if (!text && !calls.length) continue
@@ -159,11 +162,11 @@ export async function toChatMessages(system: string, messages: Msg[], allowPriva
         .map((x) => (x.type === 'text' ? String(x.text ?? '') : isMedia(x) ? '[The file itself follows in the next message.]' : ''))
         .filter(Boolean)
         .join('\n')
-      out.push({ role: 'tool', tool_call_id: String(b.tool_use_id), content: text || (b.is_error ? 'Error' : 'Done') })
+      out.push({ role: 'tool', tool_call_id: String(b.tool_use_id), content: pseudo.hide(text || (b.is_error ? 'Error' : 'Done')) })
       for (const x of inner) if (isMedia(x)) parts.push(await mediaPart(x, cache, allowPrivate))
     }
     for (const b of blocks) {
-      if (b.type === 'text' && b.text) parts.push({ type: 'text', text: String(b.text) })
+      if (b.type === 'text' && b.text) parts.push({ type: 'text', text: pseudo.hide(String(b.text)) })
       else if (isMedia(b)) parts.push(await mediaPart(b, cache, allowPrivate))
     }
     if (!parts.length) continue
@@ -197,8 +200,8 @@ export function forAnthropic(messages: Msg[]): Msg[] {
 export interface RoundResult {
   /** The reply as Anthropic content blocks: text, then tool_use. */
   blocks: AnyBlock[]
-  /** Tool call ids whose arguments did not parse as JSON. */
-  malformed: Set<string>
+  /** Tool call ids that must not run, with why (bad JSON, or a placeholder the model made up). */
+  malformed: Map<string, string>
   stop: 'tool_use' | 'end' | 'length' | 'filtered'
 }
 
@@ -248,14 +251,16 @@ async function post(cfg: CompatConfig, body: unknown): Promise<Response> {
 }
 
 export async function compatRound({ cfg, system, tools, messages, onText, onTool, allowPrivate = false }: RoundInput): Promise<RoundResult> {
+  const pseudo = new Pseudonyms()
   const res = await post(cfg, {
     model: cfg.model,
     stream: true,
-    messages: await toChatMessages(system, messages, allowPrivate),
+    messages: await toChatMessages(system + PSEUDONYM_NOTE, messages, allowPrivate, pseudo),
     tools: tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.input_schema } })),
     tool_choice: 'auto',
   })
 
+  const shown = streamReveal(pseudo, onText)
   let text = ''
   let finish = ''
   const calls: { id: string; name: string; args: string; extra?: unknown; announced: boolean }[] = []
@@ -278,7 +283,7 @@ export async function compatRound({ cfg, system, tools, messages, onText, onTool
     const delta = choice.delta ?? {}
     if (typeof delta.content === 'string' && delta.content) {
       text += delta.content
-      onText(delta.content)
+      shown.push(delta.content)
     }
     for (const tc of (Array.isArray(delta.tool_calls) ? delta.tool_calls : []) as AnyBlock[]) {
       const fn = (tc.function ?? {}) as { name?: string; arguments?: string }
@@ -323,21 +328,27 @@ export async function compatRound({ cfg, system, tools, messages, onText, onTool
     }
   }
   if (buffer.trim()) handle(buffer.trim())
+  shown.flush()
+  text = pseudo.reveal(text)
 
   const blocks: AnyBlock[] = []
-  const malformed = new Set<string>()
+  const malformed = new Map<string, string>()
   if (text) blocks.push({ type: 'text', text })
   for (const c of calls) {
     if (!c.name) continue
+    // Put the real phone numbers and emails back before the tool sees the arguments.
+    const args = pseudo.reveal(c.args)
     let input: unknown = {}
     try {
-      input = c.args.trim() ? JSON.parse(c.args) : {}
+      input = args.trim() ? JSON.parse(args) : {}
     } catch {
-      malformed.add(c.id)
+      malformed.set(c.id, 'the arguments were not valid JSON')
     }
     if (!input || typeof input !== 'object' || Array.isArray(input)) {
       input = {}
-      malformed.add(c.id)
+      malformed.set(c.id, 'the arguments were not a JSON object')
+    } else if (HAS_TOKEN.test(args)) {
+      malformed.set(c.id, 'it used a [phone-…] or [email-…] placeholder that was never shown; use only placeholders you were given')
     }
     blocks.push({ type: 'tool_use', id: c.id, name: c.name, input, ...(c.extra !== undefined ? { extra_content: c.extra } : {}) })
   }

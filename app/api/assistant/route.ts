@@ -81,7 +81,7 @@ export async function POST(req: NextRequest) {
       const json = (await res.json().catch(() => ({}))) as Record<string, unknown>
       return { status: res.status, json }
     },
-    readDocument: (id) => (client ? readDocument(client, id, fileIds, canUseSocial(me)) : readDocumentRef(id, canUseSocial(me))),
+    readDocument: (id) => (client ? readDocument(client, id, fileIds, canUseSocial(me)) : readDocumentRef(id)),
     publishImage: (id) => publishImage(id, { allowPrivate: canUseSocial(me) }),
     userId: me.id,
     origin,
@@ -91,11 +91,11 @@ export async function POST(req: NextRequest) {
   const stream = new ReadableStream({
     async start(controller) {
       const send = (e: Record<string, unknown>) => controller.enqueue(encoder.encode(`data: ${JSON.stringify(e)}\n\n`))
-      const runUses = (uses: ToolUse[], malformed?: Set<string>): Promise<ToolResult[]> =>
+      const runUses = (uses: ToolUse[], malformed?: Map<string, string>): Promise<ToolResult[]> =>
         Promise.all(
           uses.map(async (u): Promise<ToolResult> => {
             const input = (u.input ?? {}) as Record<string, unknown>
-            const invalid = malformed?.has(u.id) ? 'the arguments were not valid JSON' : validateInput(u.name, input)
+            const invalid = malformed?.get(u.id) ?? validateInput(u.name, input)
             if (invalid) {
               send({ type: 'step', id: u.id, label: `${u.name}: ${invalid}`, ok: false })
               return { type: 'tool_result', tool_use_id: u.id, is_error: true, content: `INVALID_INPUT: ${invalid}` }
@@ -129,7 +129,6 @@ export async function POST(req: NextRequest) {
             messages,
             onText: (text) => send({ type: 'text', text }),
             onTool: (id, name) => send({ type: 'tool', id, name }),
-            allowPrivate: canUseSocial(me),
           })
           if (out.stop === 'filtered') {
             send({ type: 'text', text: '\n\nI can’t help with that request.' })

@@ -298,7 +298,12 @@ and the same assistant, tools and screens run on any OpenAI-compatible chat endp
 `gemini-flash-latest`). Groq, OpenRouter, or a self-hosted Ollama/OpenJarvis server work too. Claude wins when both keys
 are set. `lib/assistant/compat.ts` translates the Anthropic-shaped history to chat-completions and back, so the clients
 don't change; documents are re-sent as base64 each turn (history carries `erp-doc:<id>` in the file_id slot), and
-`forAnthropic()` cleans a compat-started chat before Claude sees it. Free tiers may use prompts for training.
+`forAnthropic()` cleans a compat-started chat before Claude sees it. Free tiers may let the provider read prompts, so
+`lib/assistant/pseudonyms.ts` swaps every phone number and email for a placeholder (`[phone-1a2b3c4d]`) before anything is sent
+and puts the real value back in tool arguments and in the streamed reply; unfiled WhatsApp media is never sent to a compat
+model. Names and message text still reach it, so this reduces the exposure but does not make a free tier private. Use a
+billed Google project (Paid Services terms) if that matters. Groq's free token-per-minute budget is smaller than the
+~12K tokens of tool definitions every request carries, so it does not fit unless the tool list is trimmed.
 `GET /api/assistant` reports `{ configured }` and `/api/health` reports `assistant.{configured, provider}`.
 Without the key, the assistant screen on the app and the web **becomes quick capture**. Pasted, shared, typed
 or dictated text goes to `lib/whatsapp/parse.ts`, a dependency-free reader of Bengaluru broker shorthand
