@@ -316,6 +316,73 @@ issues a per-person secret link (only its SHA-256 is stored; revocable). It expo
 `read_document` returns file bytes inline (no Files API). Hand-rolled JSON-RPC (initialize, tools/list,
 tools/call, ping), deliberately with no MCP SDK dependency.
 
+### WhatsApp capture, phase 0 (migration 025)
+
+The spec is `docs/specs/` (untracked); `zero-cost-operating-plan.md` overrides the big spec: everything runs on the
+existing Claude Pro subscription, with **no Anthropic API key and nothing paid**. `lib/capture.ts` is the one way
+messages get in: `ingest()` applies the Personal list (`capture_rules`) **before** anything is stored, queues business
+threads, and holds unknown ones (never handed to Claude, deleted after 7 days). Sources: an uploaded WhatsApp "Export
+chat" (`parseExport()`, Android and iPhone formats, `.zip` read in the browser; `scripts/test-capture-export.ts`),
+`POST /api/capture {action:'share'}` from the app, and Meta's webhook at `/api/wa/webhook` (needs `WA_VERIFY_TOKEN`
+and `META_APP_SECRET`; it never sends, so Meta never bills). Claude files the queue through the connector tools
+`capture_next_batch` / `capture_finish_batch` (in `lib/assistant/tools.ts`), from a Claude Pro scheduled task or any
+chat ("file my WhatsApp inbox"). Batches are sized under Claude Code's tool-result limit and leased for 30 minutes.
+The web page is `/admin/inbox`.
+
+**Meta's WhatsApp API is the main route.** The Inbox's "Connect WhatsApp" card runs Meta Embedded Signup with
+coexistence (`components/erp/ConnectWhatsApp.tsx`, `/api/wa/signup`, `lib/wa.ts`, migration 026 `wa_accounts`), so the
+number keeps working in the WhatsApp Business app while `/api/wa/webhook` receives `messages`, `smb_message_echoes`
+and `history`. Business-chat media is downloaded into Documents (category WhatsApp; `media_ref` becomes `doc:<id>`);
+held chats' media is not fetched. Env: `META_APP_ID`, `META_APP_SECRET`, `WA_CONFIG_ID`, `WA_VERIFY_TOKEN`, optional
+`GRAPH_VERSION`. The API cannot read existing groups. An Android notification reader was built and removed at the
+owner's request; do not bring it back. Not built yet: the app screens for Inbox and Instagram.
+
+**WhatsApp from Claude.** Connector tools `wa_list_chats`, `wa_read_chat`, `wa_search` (read-only, business chats
+only) and `wa_send_message` (`POST /api/wa/send`, needs `confirmed: true`, only within Meta's 24-hour window; the
+only path that sends through Meta). `lib/assistant/prompt.ts` tells Claude to show the text and send only when told.
+
+**Instagram (migration 027, `lib/instagram.ts`, `/admin/instagram`).** Instagram API with **Unified Login** — Meta
+does not offer new apps the older "Instagram login" (graph.instagram.com, IG_APP_ID/SECRET), so do not go back to it.
+Connect opens `facebook.com/dialog/oauth` with `config_id=IG_CONFIG_ID` and `prompt=login` ("Continue with
+Instagram"; no Facebook Page, but the account must be in the Bhumi Estates business portfolio and an Instagram Tester
+on the app). `/api/ig/callback` (signed `state`, falling back to the session) exchanges the code with
+`META_APP_ID`/`META_APP_SECRET` for a system-user token that never expires, finds the account with
+`/me/assigned_instagram_accounts` (`/me` is the system user, so every call uses the account id) and subscribes it to
+webhooks. All calls go to graph.facebook.com v27.0. The Meta app is "Bhumi ERP" (1449825049998639), owned by the
+Bhumi Estates portfolio. Webhooks need the app Live, comment webhooks and DMs to non-testers need App Review, and App
+Review needs Business Verification (waiting on GST); until then posting, stats and polled comments work. Posts are
+`ig_posts` drafts (photo, carousel of 2–10, or reel from public https URLs) that publish only on approval
+(`POST /api/ig {action:'approve'}`, or `ig_approve_post` with `confirmed: true`); a future `scheduled_at` makes it
+`scheduled` and `/api/cron/reminders` publishes it (`publishDue()`). `/api/ig/webhook` turns comments and DMs into
+Inbox threads with `channel = 'instagram'` (migration 028; `ext_id` is the sender's Instagram id, the thread key is
+`ig:<id>`, and DM titles carry the @username when Meta returns it). From Claude: `ig_create_post` also takes
+`document_ids` (photos in Documents, made public via `publishImage`), `ig_insights` (`GET /api/ig?insights=1`) reads
+followers and recent posts' likes and comments, and `ig_reply` (`POST /api/ig {action:'reply', message_id,
+confirmed:true}`) answers a DM or comment; a sent reply is stored as `ig:`/`igc:<id>` so the echo is not a duplicate.
+Env: `IG_APP_ID`, `IG_APP_SECRET`, optional `IG_VERIFY_TOKEN` (else `WA_VERIFY_TOKEN`). Sanjog's setup and usage
+manual is `docs/Bhumi_WhatsApp_Instagram_Manual_for_Sanjog.pdf` (untracked, like the rest of `docs/`).
+
+**WhatsApp and Instagram are Sanjog's alone (`lib/social.ts`).** `canUseSocial(user)` is true only for
+`sanjog@bhumiestates.in` (override: `SOCIAL_ACCESS_EMAILS`). `assertSocial()` guards `/api/capture`, `/api/wa/signup`,
+`/api/wa/send` and `/api/ig`; the Inbox and Instagram pages redirect anyone else, the nav hides them, `toolsFor(user)`
+drops `wa_`/`ig_`/`capture_` tools from the assistant and the connector, and `stripSocial()` removes such tool turns from
+a history someone else sends. Unfiled WhatsApp media (`isPrivateDoc`: category WhatsApp, entity_type general) is hidden
+from everyone else's Documents, search, email attachments, `read_document` and `publishImage`; once filed on a record it
+is shared. Activity entries of type `capture`/`instagram` are hidden from the others' Team activity and kept out of
+notifications, pushes and the Sheets mirror. Records Claude files from chats (leads, contacts, deals) stay shared.
+Instagram photos taken from Documents go to the public `media` bucket under `instagram/` with no Media library row.
+Webhooks, the IG callback (checks the state's user) and cron stay user-less.
+
+**Meta details learned the hard way.** Coexistence needs the app to be a **Tech Provider** (Business Verification +
+App Review for `whatsapp_business_messaging`/`_management`); until then Embedded Signup fails. After linking,
+`connectAccount` asks for `smb_app_state_sync` (saved contacts → `wa_contacts`, migration 029, used for chat titles and
+the Personal list) then `history`, each allowed once within 24 h. The webhook also handles history error 2593109
+(sharing declined), `account_update` PARTNER_REMOVED and `account_offboarded`. Instagram needs a per-account
+`POST /v27.0/<ig_id>/subscribed_apps` after login (done in `connect()`), comment webhooks need Advanced Access so
+`pollComments()` reads recent posts' comments from the reminders job, and webhook signatures are accepted with either
+secret (`lib/meta-signed.ts`). Meta's deauthorize and data-deletion callbacks are `/api/meta/deauthorize` and
+`/api/meta/data-deletion` (signed_request).
+
 ### The Property Register is kept in Listings (migration 020)
 
 `lib/data/property-register.ts` is the team's register (P001…). `lib/register-sync.ts` keeps a listing for each entry,
@@ -398,3 +465,10 @@ wrong `--navy` value and stops at migration 005. Trust the tree over the README.
 
 `Bhumi LOGO/` and a WhatsApp chat export (it contains customer phone numbers) sit in the repo root. They are
 listed in `.gitignore` so they can't be committed by accident. Still, check what `git add` picks up before committing.
+
+## Claude Code agents, skills and commands
+
+`.claude/agents`, `.claude/skills` and `.claude/commands` hold a curated, markdown-only subset of ECC
+(Everything Claude Code, MIT). `.claude/ECC.md` lists what is there and where it came from. Its commands are
+prefixed `ecc-` (`/ecc-plan`, `/ecc-code-review`, …). Where its generic advice (eslint, test runners, other
+migration flows) disagrees with this file, this file wins. Never run ECC's hooks or `npx ecc-universal setup`.

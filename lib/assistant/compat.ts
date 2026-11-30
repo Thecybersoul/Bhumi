@@ -69,8 +69,8 @@ function docKind(doc: { name: string; mime?: string | null }): 'pdf' | 'image' |
   return mime.startsWith('text/') ? 'text' : null
 }
 
-export async function readDocumentRef(id: string): ReturnType<ToolContext['readDocument']> {
-  const got = await documentBytes(id)
+export async function readDocumentRef(id: string, allowPrivate = false): ReturnType<ToolContext['readDocument']> {
+  const got = await documentBytes(id, { allowPrivate })
   if ('error' in got) return got
   const { doc, bytes } = got
   const kind = docKind(doc)
@@ -101,7 +101,7 @@ interface ToolCall {
 const blocksOf = (content: unknown): AnyBlock[] =>
   typeof content === 'string' ? [{ type: 'text', text: content }] : Array.isArray(content) ? (content as AnyBlock[]) : []
 
-async function mediaPart(block: AnyBlock, cache: Map<string, Part>): Promise<Part> {
+async function mediaPart(block: AnyBlock, cache: Map<string, Part>, allowPrivate: boolean): Promise<Part> {
   const source = (block.source ?? {}) as AnyBlock
   if (source.type === 'base64') return { type: 'image_url', image_url: { url: `data:${source.media_type};base64,${source.data}` } }
   if (source.type === 'url') return { type: 'image_url', image_url: { url: String(source.url) } }
@@ -110,7 +110,7 @@ async function mediaPart(block: AnyBlock, cache: Map<string, Part>): Promise<Par
   const id = ref.slice(DOC_REF.length)
   const hit = cache.get(id)
   if (hit) return hit
-  const got = await documentBytes(id)
+  const got = await documentBytes(id, { allowPrivate })
   let part: Part
   if ('error' in got) part = { type: 'text', text: `[Document ${id} could not be opened: ${got.error}]` }
   else {
@@ -123,7 +123,7 @@ async function mediaPart(block: AnyBlock, cache: Map<string, Part>): Promise<Par
 
 const isMedia = (b: AnyBlock) => b.type === 'image' || b.type === 'document'
 
-export async function toChatMessages(system: string, messages: Msg[]): Promise<ChatMessage[]> {
+export async function toChatMessages(system: string, messages: Msg[], allowPrivate = false): Promise<ChatMessage[]> {
   const out: ChatMessage[] = [{ role: 'system', content: system }]
   const cache = new Map<string, Part>()
 
@@ -160,11 +160,11 @@ export async function toChatMessages(system: string, messages: Msg[]): Promise<C
         .filter(Boolean)
         .join('\n')
       out.push({ role: 'tool', tool_call_id: String(b.tool_use_id), content: text || (b.is_error ? 'Error' : 'Done') })
-      for (const x of inner) if (isMedia(x)) parts.push(await mediaPart(x, cache))
+      for (const x of inner) if (isMedia(x)) parts.push(await mediaPart(x, cache, allowPrivate))
     }
     for (const b of blocks) {
       if (b.type === 'text' && b.text) parts.push({ type: 'text', text: String(b.text) })
-      else if (isMedia(b)) parts.push(await mediaPart(b, cache))
+      else if (isMedia(b)) parts.push(await mediaPart(b, cache, allowPrivate))
     }
     if (!parts.length) continue
     const onlyText = parts.every((p) => p.type === 'text')
@@ -209,6 +209,8 @@ interface RoundInput {
   messages: Msg[]
   onText: (text: string) => void
   onTool: (id: string, name: string) => void
+  /** May private (WhatsApp/Instagram) documents be re-read? See lib/social.ts. */
+  allowPrivate?: boolean
 }
 
 const RETRIES = 2
@@ -245,11 +247,11 @@ async function post(cfg: CompatConfig, body: unknown): Promise<Response> {
   }
 }
 
-export async function compatRound({ cfg, system, tools, messages, onText, onTool }: RoundInput): Promise<RoundResult> {
+export async function compatRound({ cfg, system, tools, messages, onText, onTool, allowPrivate = false }: RoundInput): Promise<RoundResult> {
   const res = await post(cfg, {
     model: cfg.model,
     stream: true,
-    messages: await toChatMessages(system, messages),
+    messages: await toChatMessages(system, messages, allowPrivate),
     tools: tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.input_schema } })),
     tool_choice: 'auto',
   })
