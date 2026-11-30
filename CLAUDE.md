@@ -45,7 +45,10 @@ or unconfigured. Two separate mechanisms implement it and they are easy to confu
 - **`lib/db.ts` — records.** Properties, verification cases, leads, transparency stats, data-room requests.
   Every read goes through one `read()` helper that returns `{ data, source: 'live' | 'fallback' }`, falling
   back to `lib/data/seed.ts` on a missing table, an error, *or an empty result*. The `source` is surfaced in
-  the admin as a `Seeded data` / `Live database` pill.
+  the admin as a `Seeded data` / `Live database` pill. PostgREST silently caps a response at 1,000 rows, so
+  `read()` pages with `.range()` through `selectAll()`; use `selectAll()` for any other list read that can
+  grow, and pass `paged = false` to `read()` only for a query with its own `.limit()`. `update()` returns
+  `ok: false` when no row matched (the record was deleted), never a false "saved".
 - **`lib/cms.ts` — page copy.** Values are deep-merged *over* the default compiled into
   `lib/content/schema.ts`, field by field, with a 15s in-process cache. A partial or bad write therefore
   cannot blank a section, and a block that gains a field in code still resolves that field from the default.
@@ -78,7 +81,8 @@ with mysteriously unsaveable forms. `/admin/setup` is the diagnostic: it probes 
 real `select` (a head-only count returns a false "exists, empty" for tables PostgREST has never heard of) and
 offers each migration's SQL to copy.
 
-Migrations live in `supabase/`, applied in order: `schema.sql`, then `migrations/004`–`024`.
+Migrations live in `supabase/`, applied in order: `schema.sql`, then `migrations/004`–`030` (030 is
+index-only: open follow-up tasks by entity, and `next_date` on prospects and transactions).
 **006 creates `site_content` and `media`** — without it the content editor and media library cannot save
 anything and uploads fail outright. **007 creates `transactions`** — the deal pipeline, separate from
 `properties` (inventory on offer). **008 creates `notes` and `tasks`** — the ERP's follow-up memory; both
@@ -241,7 +245,10 @@ the table appears. The web lead and contact pages are `/admin/deals/leads/[id]` 
 `/admin/deals/contacts/[id]`, and the app has `lead/[id]` and `contact/[id]`. The shared panels are in
 `components/erp/leadPanels.tsx` and `contacts.tsx`, and in `mobile/src/components/` under the same names.
 New records can take files before they have an id (`PendingDocs` on web, `PendingFiles` in the app). The
-files upload straight after the save.
+files upload straight after the save through `uploadAll()` (`components/erp/documents.tsx`,
+`mobile/src/lib/documents.ts`), which never throws: the record is already saved, so a failed file is
+reported and the screen carries on to the record. Never put an upload in the same `try` as the create,
+or a retry makes the record twice.
 
 ### The ERP assistant (`/admin/assistant`)
 
@@ -455,6 +462,13 @@ literal values and are not part of this scale.
 
 `--header-h` must stay defined on `:root`. The homepage hero is a *sibling* of the header and pulls itself up
 by that value; scoping it to `.siteHeader` leaves a strip of page background above the hero video.
+
+Public-page structured data goes through `lib/jsonld.ts` (`jsonLd()` escapes `<`; `siteUrl` is the www
+host). Fonts are self-hosted by `next/font` in `app/layout.tsx` and exposed as `--font-fraunces`,
+`--font-inter` and `--font-jetbrains`, which the `--serif`/`--sans`/`--mono` tokens read; do not add a
+Google Fonts `@import`. A URL the server fetches for a user (`source_url`) is checked inside the
+connection's own DNS lookup (`fetchSourceUrl` in `lib/assistant/tools.ts`), and a value passed to
+`.ilike()` goes through `likeExact()` (`lib/supabase.ts`) so `_` and `%` match only themselves.
 
 Copy, corridor data, case studies and insights live in `lib/content/`, separated from components. Domain
 content reflects Karnataka practice as of August 2026 — verify anything before using it in external-facing
