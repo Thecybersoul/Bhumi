@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { router, useLocalSearchParams, useNavigation } from 'expo-router'
-import { Alert, KeyboardAvoidingView, Platform, ScrollView, Share, StyleSheet, Text, TouchableOpacity, View } from 'react-native'
+import { Alert, ScrollView, Share, StyleSheet, Text, TouchableOpacity, View } from 'react-native'
 import Ionicons from '@expo/vector-icons/Ionicons'
 import { useApi } from '@/lib/api'
 import { useSession } from '@/lib/auth'
@@ -14,6 +14,7 @@ import {
   type ListKey, type Parcel, type Prospect,
   type ProspectContact,
 } from '@/lib/crm'
+import KeyboardFill from '@/components/keyboardFill'
 
 const blank = (list: ListKey): Prospect => ({
   id: '', list, name: '', kind: '', sector: '', prio: 'B', email: '', alt_emails: '', phone: '', area: '', requirement: '',
@@ -144,7 +145,7 @@ export default function ProspectScreen() {
 
   return (
     <Screen>
-      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <KeyboardFill iosOffset={0}>
         <ScrollView contentContainerStyle={s.body} keyboardShouldPersistTaps="handled">
           {error ? <ErrorBanner message={error} /> : null}
 
@@ -256,7 +257,7 @@ export default function ProspectScreen() {
           </Field>
           {!isNew ? <Button label="Delete" tone="danger" onPress={confirmDelete} /> : null}
         </ScrollView>
-      </KeyboardAvoidingView>
+      </KeyboardFill>
     </Screen>
   )
 }

@@ -31,6 +31,7 @@ import { RelatedMeetings } from '@/components/relatedMeetings'
 import { MeetNowButton } from '@/components/google'
 import { ActionBtn, ContactActions, ContactPickerSheet } from '@/components/contacts'
 import { ConvertPanel, LeadMatches, PendingFiles, RelatedTasks, ShownPanel } from '@/components/leadPanels'
+import KeyboardFill from '@/components/keyboardFill'
 
 type Preset = Parameters<typeof ConvertPanel>[0]['preset']
 
@@ -215,6 +216,7 @@ export default function LeadScreen() {
   return (
     <Screen>
       <Stack.Screen options={{ title: isNew ? 'New lead' : lead?.name ?? 'Lead' }} />
+      <KeyboardFill>
       <ScrollView contentContainerStyle={{ padding: space.lg, paddingBottom: 60 }} keyboardShouldPersistTaps="handled">
         {error ? <ErrorBanner message={error} /> : null}
         {saved ? <Text style={s.saved}>Saved.</Text> : null}
@@ -409,6 +411,7 @@ export default function LeadScreen() {
           </>
         ) : null}
       </ScrollView>
+      </KeyboardFill>
       <ContactPickerSheet
         visible={picking}
         onClose={() => setPicking(false)}

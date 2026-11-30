@@ -16,6 +16,7 @@ import { syncReminders } from '@/lib/notify'
 import { EmailButton, EmailLog, MeetAttendance } from '@/components/google'
 import { KIND_ICON, KIND_TINT, KINDS } from '@/lib/meetings'
 import type { Meeting, MeetingKind, MeetingStatus } from '@/lib/types'
+import KeyboardFill from '@/components/keyboardFill'
 
 const DURATIONS = [15, 30, 45, 60, 90, 120]
 const STATUSES: MeetingStatus[] = ['Scheduled', 'Completed', 'Cancelled']
@@ -201,6 +202,7 @@ export default function MeetingScreen() {
 
   return (
     <Screen>
+      <KeyboardFill>
       <ScrollView contentContainerStyle={{ padding: space.lg, paddingBottom: 70 }} keyboardShouldPersistTaps="handled">
         {error && <ErrorBanner message={error} />}
 
@@ -351,6 +353,7 @@ export default function MeetingScreen() {
           </>
         ) : null}
       </ScrollView>
+      </KeyboardFill>
     </Screen>
   )
 }

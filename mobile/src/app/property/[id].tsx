@@ -15,6 +15,7 @@ import { AgentsPanel } from '@/components/agents'
 import { ListingBuyers, PendingFiles, RelatedTasks } from '@/components/leadPanels'
 import { uploadAll, type PickedFile } from '@/lib/documents'
 import type { ApiResult, Property, PropertyStatus, PropertyTypeSlug, PriceType, Zone } from '@/lib/types'
+import KeyboardFill from '@/components/keyboardFill'
 
 const TYPES: PropertyTypeSlug[] = ['land-parcels', 'residential', 'villas', 'commercial', 'warehouses', 'large-land-parcels']
 const STATUSES: PropertyStatus[] = ['Draft', 'Live', 'Reserved', 'Sold']
@@ -201,6 +202,7 @@ export default function PropertyScreen() {
 
   return (
     <Screen>
+      <KeyboardFill>
       <ScrollView contentContainerStyle={{ padding: space.lg, paddingBottom: 70 }} keyboardShouldPersistTaps="handled">
         {error && <ErrorBanner message={error} />}
         {orig && source === 'live' ? (
@@ -332,6 +334,7 @@ export default function PropertyScreen() {
           </>
         )}
       </ScrollView>
+      </KeyboardFill>
     </Screen>
   )
 }

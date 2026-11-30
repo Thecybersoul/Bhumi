@@ -7,6 +7,7 @@ import { Card, ErrorBanner, LoadingScreen, Screen } from '@/components/ui'
 import { Button } from '@/components/form'
 import { FieldEditor } from '@/components/fieldEditor'
 import type { SchemaBlock, SchemaResponse } from './index'
+import KeyboardFill from '@/components/keyboardFill'
 
 export default function ContentBlockScreen() {
   const { key: rawKey } = useLocalSearchParams<{ key: string }>()
@@ -66,6 +67,7 @@ export default function ContentBlockScreen() {
 
   return (
     <Screen>
+      <KeyboardFill>
       <ScrollView contentContainerStyle={{ padding: space.lg, paddingBottom: 70 }} keyboardShouldPersistTaps="handled">
         {error && <ErrorBanner message={error} />}
         {block && (
@@ -84,6 +86,7 @@ export default function ContentBlockScreen() {
           </>
         )}
       </ScrollView>
+      </KeyboardFill>
     </Screen>
   )
 }

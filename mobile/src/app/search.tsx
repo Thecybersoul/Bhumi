@@ -5,6 +5,7 @@ import Ionicons from '@expo/vector-icons/Ionicons'
 import { useApi } from '@/lib/api'
 import { colors, radius, space, text } from '@/lib/theme'
 import { Screen } from '@/components/ui'
+import KeyboardFill from '@/components/keyboardFill'
 
 /* One box for everything — people and agents by name, phone, agency or
    RERA number; listings by code, title, place or survey number; deals,
@@ -98,6 +99,7 @@ export default function SearchScreen() {
           </TouchableOpacity>
         ) : null}
       </View>
+      <KeyboardFill>
       <ScrollView contentContainerStyle={{ padding: space.lg, paddingTop: 0, paddingBottom: 60 }} keyboardShouldPersistTaps="handled">
         {term.length < 2 ? (
           <Text style={s.hint}>Type a name, phone number, agency, survey number or deal reference.</Text>
@@ -129,6 +131,7 @@ export default function SearchScreen() {
           </TouchableOpacity>
         ) : null}
       </ScrollView>
+      </KeyboardFill>
     </Screen>
   )
 }

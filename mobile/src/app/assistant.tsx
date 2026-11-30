@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native'
+import { ActivityIndicator, Platform, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native'
 import { router, Stack, useLocalSearchParams } from 'expo-router'
 import Ionicons from '@expo/vector-icons/Ionicons'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -14,6 +14,7 @@ import { useVoice } from '@/lib/voice'
 import { canPaste, readClipboard } from '@/lib/clipboard'
 import { forwardedPrompt, takeShared } from '@/lib/shared'
 import { WhatsAppImport } from '@/components/whatsappImport'
+import KeyboardFill from '@/components/keyboardFill'
 
 /* The ERP assistant in the app — the twin of /admin/assistant on the
    web, over the same /api/assistant. Say what happened or what you
@@ -395,7 +396,7 @@ export default function AssistantScreen() {
             ) : null,
         }}
       />
-      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={90}>
+      <KeyboardFill>
         <ScrollView ref={scroller} contentContainerStyle={{ padding: space.lg, paddingBottom: space.xl, gap: 14 }} keyboardShouldPersistTaps="handled">
           {turns.length === 0 ? (
             <View>
@@ -547,7 +548,7 @@ export default function AssistantScreen() {
             )}
           </View>
         </View>
-      </KeyboardAvoidingView>
+      </KeyboardFill>
     </Screen>
   )
 }

@@ -19,6 +19,7 @@ import { listingMessage, PendingFiles, RelatedTasks } from '@/components/leadPan
 import { EntityPicker, LINK_ICON } from '@/components/entityPicker'
 import { InvolvementRow, Stars } from '@/components/agents'
 import Ionicons from '@expo/vector-icons/Ionicons'
+import KeyboardFill from '@/components/keyboardFill'
 
 interface Deal {
   id: string
@@ -167,6 +168,7 @@ export default function ContactScreen() {
   return (
     <Screen>
       <Stack.Screen options={{ title: isNew ? (roles.includes('Agent') ? 'New agent' : 'New contact') : c?.name ?? 'Contact' }} />
+      <KeyboardFill>
       <ScrollView contentContainerStyle={{ padding: space.lg, paddingBottom: 60 }} keyboardShouldPersistTaps="handled">
         {error ? <ErrorBanner message={error} /> : null}
         {dup ? (
@@ -409,6 +411,7 @@ export default function ContactScreen() {
           </>
         ) : null}
       </ScrollView>
+      </KeyboardFill>
     </Screen>
   )
 }

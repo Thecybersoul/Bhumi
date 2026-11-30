@@ -16,6 +16,7 @@ import { PendingFiles, RelatedTasks } from '@/components/leadPanels'
 import { DateChips } from '@/components/crmDate'
 import { uploadAll, type PickedFile } from '@/lib/documents'
 import type { ApiResult, CommissionType, PropertyTransaction, Representing, TransactionStage } from '@/lib/types'
+import KeyboardFill from '@/components/keyboardFill'
 
 const STAGES: TransactionStage[] = ['Enquiry', 'Negotiation', 'Agreement', 'Registration', 'Closed']
 const REPRESENTING: Representing[] = ['Buyer', 'Seller', 'Both']
@@ -193,6 +194,7 @@ export default function TransactionScreen() {
 
   return (
     <Screen>
+      <KeyboardFill>
       <ScrollView contentContainerStyle={{ padding: space.lg, paddingBottom: 60 }} keyboardShouldPersistTaps="handled">
         {error && <ErrorBanner message={error} />}
 
@@ -342,6 +344,7 @@ export default function TransactionScreen() {
           </View>
         )}
       </ScrollView>
+      </KeyboardFill>
       <ContactPickerSheet
         visible={picking !== null}
         onClose={() => setPicking(null)}

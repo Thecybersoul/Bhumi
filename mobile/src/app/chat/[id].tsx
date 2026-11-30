@@ -3,7 +3,6 @@ import {
   ActivityIndicator,
   Alert,
   Image,
-  KeyboardAvoidingView,
   Linking,
   Modal,
   Platform,
@@ -26,6 +25,7 @@ import { Screen } from '@/components/ui'
 import { pickFiles, takePhoto } from '@/components/documents'
 import { useVoice } from '@/lib/voice'
 import { dayLabel, recordPath, type ChatAttachment, type ChatMessage } from '@/lib/chat'
+import KeyboardFill from '@/components/keyboardFill'
 
 /* One conversation: the team room or a direct chat. New messages are
    fetched every few seconds while it's open, and opening it marks
@@ -213,7 +213,7 @@ export default function ChatThread() {
   return (
     <Screen>
       <Stack.Screen options={{ title }} />
-      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={90}>
+      <KeyboardFill>
         <ScrollView ref={scroller} contentContainerStyle={{ padding: space.md, paddingBottom: space.lg, gap: 4 }} keyboardShouldPersistTaps="handled">
           {msgs === null ? <ActivityIndicator color={colors.navy} style={{ marginTop: 40 }} /> : null}
           {msgs && msgs.length === 0 ? (
@@ -317,7 +317,7 @@ export default function ChatThread() {
             )}
           </View>
         </View>
-      </KeyboardAvoidingView>
+      </KeyboardFill>
 
       <Modal visible={!!preview} transparent animationType="fade" onRequestClose={() => setPreview(null)}>
         <Pressable style={s.modal} onPress={() => setPreview(null)}>

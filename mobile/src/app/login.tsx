@@ -1,8 +1,9 @@
 import { useState } from 'react'
-import { ActivityIndicator, Image, KeyboardAvoidingView, Platform, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native'
+import { ActivityIndicator, Image, Platform, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native'
 import Ionicons from '@expo/vector-icons/Ionicons'
 import { useSession } from '@/lib/auth'
 import { colors, radius, space, text } from '@/lib/theme'
+import KeyboardFill from '@/components/keyboardFill'
 
 /* On an iPhone in Safari, point at Share → Add to Home Screen: that is how
    the web build installs, and nobody finds the menu on their own. Hidden
@@ -29,7 +30,7 @@ export default function LoginScreen() {
   }
 
   return (
-    <KeyboardAvoidingView style={styles.screen} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <KeyboardFill style={styles.screen} iosOffset={0}>
       <Image source={require('../../assets/logo-dark.png')} style={styles.logo} resizeMode="contain" />
       <Text style={styles.tag}>ERP · Advisory desk</Text>
 
@@ -90,7 +91,7 @@ export default function LoginScreen() {
           </Text>
         </View>
       ) : null}
-    </KeyboardAvoidingView>
+    </KeyboardFill>
   )
 }
 

@@ -7,6 +7,7 @@ import { useSession } from '@/lib/auth'
 import { docIcon, formatBytes, type Doc } from '@/lib/documents'
 import { colors, radius, space, text } from '@/lib/theme'
 import { ErrorBanner, Screen } from '@/components/ui'
+import KeyboardFill from '@/components/keyboardFill'
 
 const WORKSPACE = 'info@bhumiestates.in'
 
@@ -102,6 +103,7 @@ export default function EmailScreen() {
 
   return (
     <Screen>
+      <KeyboardFill>
       <ScrollView contentContainerStyle={{ padding: space.lg, paddingBottom: 80 }} keyboardShouldPersistTaps="handled">
         {gmail === false ? <ErrorBanner message="Gmail isn't connected yet. Connect Google from Profile (sign in as info@bhumiestates.in)." /> : null}
         {error ? <ErrorBanner message={error} /> : null}
@@ -174,6 +176,7 @@ export default function EmailScreen() {
           )}
         </TouchableOpacity>
       </ScrollView>
+      </KeyboardFill>
     </Screen>
   )
 }
