@@ -119,7 +119,12 @@ export function matchesSize(p: Pick<Prospect, 'kind' | 'deal_band'>, f: SizeFilt
   return f === 'midlarge' ? t === 'large' || t === 'mid' : t === f
 }
 
-export const today = () => new Date().toISOString().slice(0, 10)
+/** The calendar date in India (YYYY-MM-DD). toISOString() would give the
+    UTC date, which is still yesterday until 05:30 IST. */
+export const istDay = (d = new Date()) =>
+  new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d)
+
+export const today = () => istDay()
 export const isOverdue = (r: { next_date: string | null; stage: number }) => !!r.next_date && r.next_date <= today() && r.stage < 4
 
 /** ₹ in the form the team reads: ₹1.2 Cr, ₹45 L, ₹80,000. */
@@ -251,9 +256,10 @@ export const SOURCES = ['RERA Karnataka', 'CREDAI', 'LinkedIn', 'Referral', 'New
 export const prioFromScore = (score: number | null | undefined): 'A' | 'B' | 'C' | null =>
   score == null ? null : score >= 85 ? 'A' : score >= 70 ? 'B' : 'C'
 
+/** The IST date n days after `from` (default: now), as YYYY-MM-DD. */
 export const addDays = (n: number, from = new Date()) => {
-  const d = new Date(from)
-  d.setDate(d.getDate() + n)
+  const d = new Date(`${istDay(from)}T00:00:00Z`)
+  d.setUTCDate(d.getUTCDate() + n)
   return d.toISOString().slice(0, 10)
 }
 

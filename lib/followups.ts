@@ -50,7 +50,7 @@ export async function syncFollowUp(opts: {
       if (!keep.due_at || new Date(keep.due_at).getTime() !== new Date(due).getTime()) await update('tasks', keep.id, { due_at: due })
       return
     }
-    await insertReturningId('tasks', {
+    const made = await insertReturningId('tasks', {
       title: `${PREFIX}${opts.label}`.slice(0, 200),
       entity_type: opts.type,
       entity_id: opts.id,
@@ -61,7 +61,10 @@ export async function syncFollowUp(opts: {
       assignee: (opts.assignee ?? '').slice(0, 80),
       created_at: new Date().toISOString(),
     })
-  } catch {
-    /* best effort */
+    if (!made.ok) console.error('[bhumi] follow-up task not created', opts.type, opts.id, made.error)
+  } catch (e) {
+    /* Best effort by design (a save never fails over its reminder), but
+       logged so a reminder that silently stopped can be traced. */
+    console.error('[bhumi] follow-up sync failed', opts.type, opts.id, (e as Error).message)
   }
 }

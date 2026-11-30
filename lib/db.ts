@@ -43,15 +43,44 @@ export interface Result<T> {
   error?: string
 }
 
+/* PostgREST returns at most 1,000 rows a request (Supabase's db-max-rows),
+   silently: a list past that length just stops. Reads therefore page with
+   .range() until a short page, up to MAX_PAGES. */
+const PAGE = 1000
+const MAX_PAGES = 20
+
+type Ranged = PromiseLike<{ data: unknown; error: { message: string } | null }> & {
+  range?: (from: number, to: number) => PromiseLike<{ data: unknown; error: { message: string } | null }>
+}
+
+/** Every row a query returns, past the 1,000-row cap. `query()` must build
+    a fresh query each call (a builder can only be awaited once). */
+export async function selectAll<R>(query: () => Ranged): Promise<{ data: R[]; error: { message: string } | null }> {
+  const out: R[] = []
+  for (let page = 0; page < MAX_PAGES; page++) {
+    const q = query()
+    const { data, error } = await (q.range ? q.range(page * PAGE, page * PAGE + PAGE - 1) : q)
+    if (error) return { data: out, error }
+    const rows = Array.isArray(data) ? (data as R[]) : data == null ? [] : [data as R]
+    out.push(...rows)
+    if (!q.range || rows.length < PAGE) break
+  }
+  return { data: out, error: null }
+}
+
 async function read<T>(
   table: string,
   fallback: T,
-  build: (q: ReturnType<ReturnType<typeof createServiceClient>['from']>) => PromiseLike<{ data: unknown; error: { message: string } | null }>
+  build: (q: ReturnType<ReturnType<typeof createServiceClient>['from']>) => PromiseLike<{ data: unknown; error: { message: string } | null }>,
+  /** false for a query with its own .limit(), which .range() would override. */
+  paged = true
 ): Promise<Result<T>> {
   if (!hasSupabase()) return { data: fallback, source: 'fallback' }
   try {
     const supabase = createServiceClient()
-    const { data, error } = await build(supabase.from(table))
+    const { data, error } = paged
+      ? await selectAll(() => build(supabase.from(table)) as Ranged)
+      : await build(supabase.from(table))
     if (error) return { data: fallback, source: 'fallback', error: error.message }
     if (!data || (Array.isArray(data) && data.length === 0)) {
       return { data: fallback, source: 'fallback' }
@@ -158,7 +187,8 @@ export async function getTransparency(): Promise<
 > {
   const [stats, cases] = await Promise.all([
     read<TransparencyStats[]>('transparency_stats', [seedTransparency], (q) =>
-      q.select('*').order('updated_at', { ascending: false }).limit(1)
+      q.select('*').order('updated_at', { ascending: false }).limit(1),
+      false
     ),
     getVerificationCases(),
   ])
@@ -186,7 +216,7 @@ export async function getLead(id: string): Promise<Lead | null> {
 /* ─── Contacts & listings shown (migration 015) ─────────────── */
 
 export async function getContacts(): Promise<Result<Contact[]>> {
-  return read<Contact[]>('contacts', [], (q) => q.select('*').order('name', { ascending: true }).limit(5000))
+  return read<Contact[]>('contacts', [], (q) => q.select('*').order('name', { ascending: true }))
 }
 
 /** Listings shown to leads — for one lead, one listing, or all. */
@@ -298,9 +328,11 @@ export async function update(
       ? ((await supabase.from(table).select('*').eq('id', id).maybeSingle()).data as Record<string, unknown> | null)
       : null
     const { payload, actor } = await stamp(table, patch, 'update')
-    const { error } = await supabase.from(table).update(payload).eq('id', id)
+    const { data: hit, error } = await supabase.from(table).update(payload).eq('id', id).select('id')
     if (error) return { ok: false, persisted: false, error: error.message }
-    if (audited) {
+    // No row means it was deleted (or never existed): say so rather than "saved".
+    if (!hit?.length) return { ok: false, persisted: false, error: 'This record no longer exists. It may have been deleted.' }
+    if (audited && before) {
       const changes = diff(before, patch)
       if (Object.keys(changes).length) {
         await logActivity(
@@ -333,9 +365,9 @@ export async function remove(
     const before = audited
       ? ((await supabase.from(table).select('*').eq('id', id).maybeSingle()).data as Record<string, unknown> | null)
       : null
-    const { error } = await supabase.from(table).delete().eq('id', id)
+    const { data: gone, error } = await supabase.from(table).delete().eq('id', id).select('id')
     if (error) return { ok: false, persisted: false, error: error.message }
-    if (audited) {
+    if (audited && gone?.length) {
       await logActivity({ action: 'delete', entity_type: AUDITED[table], entity_id: id, entity_label: labelFor(table, before) })
     }
     return { ok: true, persisted: true }

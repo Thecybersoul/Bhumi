@@ -48,7 +48,10 @@ export async function syncRegisterIfDue(): Promise<SyncResult | null> {
   ])
   const missing = PROPERTY_REGISTER.some((p) => !(listed ?? []).some((l) => String(l.code).toUpperCase() === p.id))
   if (!missing && mark?.value === dataHash()) return null
-  return syncRegister()
+  const r = await syncRegister()
+  // A failed run (database blip, migration 020 missing) tries again next time instead of waiting out the throttle.
+  if (r.errors.length) lastRun = 0
+  return r
 }
 
 export async function syncRegister(): Promise<SyncResult> {

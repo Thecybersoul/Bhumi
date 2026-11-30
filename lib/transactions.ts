@@ -48,7 +48,10 @@ export async function createTransaction(body: Record<string, unknown>) {
   if (!propertyLabel) return { ok: false as const, status: 400, error: 'A property or deal label is required' }
   if (!buyerName && !sellerName) return { ok: false as const, status: 400, error: 'At least a buyer or seller name is required' }
 
-  const reference = `TXN-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 8999)}`
+  // The year as it is in India, so a deal opened just after midnight IST on 1 January is filed under the new year.
+  const refYear = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric' }).format(new Date())
+  const newReference = () => `TXN-${refYear}-${Math.floor(1000 + Math.random() * 9000)}`
+  let reference = newReference()
   const row: Record<string, unknown> = {
     reference,
     property_id: body.property_id ? String(body.property_id) : null,
@@ -80,7 +83,15 @@ export async function createTransaction(body: Record<string, unknown>) {
   if (body.lead_id && (await contactsReady())) row.lead_id = String(body.lead_id)
   if (body.prospect_id) row.prospect_id = String(body.prospect_id)
 
-  const result = await insertReturningId('transactions', row)
+  /* `reference` is unique and drawn from 9,000 values a year, so a clash
+     is likely once a year holds a few dozen deals: draw again rather than
+     failing the save. */
+  let result = await insertReturningId('transactions', row)
+  for (let i = 0; i < 5 && !result.ok && /reference|duplicate key/i.test(result.error ?? ''); i++) {
+    reference = newReference()
+    row.reference = reference
+    result = await insertReturningId('transactions', row)
+  }
   if (!result.ok) return { ok: false as const, status: 502, error: result.error ?? 'Could not save the deal' }
   // Every deal gets its own Drive folder the moment it exists.
   if (result.id) {

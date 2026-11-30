@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import { createServiceClient, hasSupabase } from './supabase'
+import { selectAll } from './db'
 import { normPhone } from './contacts'
 import { parseWhatsApp } from './whatsapp/parse'
 
@@ -484,7 +485,7 @@ export async function backlog() {
   await purgeExpired()
   const [{ data: threads }, { data: msgs }, { data: batches }] = await Promise.all([
     sb.from('wa_threads').select('id,title,is_group,phone_norm,status,source,channel,last_message_at,created_at').order('last_message_at', { ascending: false, nullsFirst: false }).limit(300),
-    sb.from('wa_messages').select('thread_id,state,sent_at').limit(20_000),
+    selectAll<{ thread_id: string; state: string; sent_at: string }>(() => sb.from('wa_messages').select('thread_id,state,sent_at').order('id')),
     sb.from('capture_batches').select('id,claimed_by,claimed_at,done_at,messages,summary,records').order('claimed_at', { ascending: false }).limit(10),
   ])
   const per = new Map<string, Record<string, number>>()
