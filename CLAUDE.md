@@ -458,3 +458,10 @@ wrong `--navy` value and stops at migration 005. Trust the tree over the README.
 
 `Bhumi LOGO/` and a WhatsApp chat export (it contains customer phone numbers) sit in the repo root. They are
 listed in `.gitignore` so they can't be committed by accident. Still, check what `git add` picks up before committing.
+
+## Claude Code agents, skills and commands
+
+`.claude/agents`, `.claude/skills` and `.claude/commands` hold a curated, markdown-only subset of ECC
+(Everything Claude Code, MIT). `.claude/ECC.md` lists what is there and where it came from. Its commands are
+prefixed `ecc-` (`/ecc-plan`, `/ecc-code-review`, …). Where its generic advice (eslint, test runners, other
+migration flows) disagrees with this file, this file wins. Never run ECC's hooks or `npx ecc-universal setup`.
