@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { createServiceClient, hasSupabase } from '@/lib/supabase'
 import { configuredUrls } from '@/lib/migrator'
 import { getProperties } from '@/lib/db'
+import { assistantProvider } from '@/lib/assistant/compat'
 
 export const dynamic = 'force-dynamic'
 
@@ -64,8 +65,10 @@ export async function GET() {
       schema: { current: schemaCurrent, migrations, auto_migrate: configuredUrls().length > 0 },
       // The Property Register kept in Listings (lib/register-sync.ts).
       register,
-      // Whether the AI assistant can run (ANTHROPIC_API_KEY is set). Never the key itself.
-      assistant: { configured: Boolean(process.env.ANTHROPIC_API_KEY) },
+      // Whether the AI assistant can run, and on which brain: Claude
+      // (ANTHROPIC_API_KEY) or an OpenAI-compatible model (ASSISTANT_API_KEY).
+      // Never the key itself.
+      assistant: { configured: Boolean(assistantProvider()), provider: assistantProvider() },
       latency_ms: Date.now() - started,
       timestamp: new Date().toISOString(),
     },

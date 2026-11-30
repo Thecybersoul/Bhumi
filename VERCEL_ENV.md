@@ -55,6 +55,8 @@ The OAuth client must be a **Web application** with these scopes on its consent 
 | Variable | What it's for | Where to get the value |
 |---|---|---|
 | `ANTHROPIC_API_KEY` | Powers the ERP assistant (`/admin/assistant`, ⌘K → Ask). Without it the page says it isn't configured and everything else works. **Secret** | https://console.anthropic.com → API keys (a workspace owned by the company) |
+| `ASSISTANT_API_KEY` | Free alternative to `ANTHROPIC_API_KEY`: a key for any OpenAI-compatible chat API. A Google AI Studio (Gemini) key works with no other setting. Ignored when `ANTHROPIC_API_KEY` is set. **Secret** | https://aistudio.google.com/apikey |
+| `ASSISTANT_BASE_URL` / `ASSISTANT_MODEL` | Optional. Defaults: Gemini's OpenAI endpoint and `gemini-flash-latest`. Set both to use Groq, OpenRouter or a self-hosted Ollama/OpenJarvis server. | — |
 
 ### Scheduled jobs
 
