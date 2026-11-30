@@ -4,12 +4,14 @@ import { currentUser } from '@/lib/auth'
 import { documentBytes, publishImage } from '@/lib/document-files'
 import { SYSTEM_PROMPT, contextBlock } from '@/lib/assistant/prompt'
 import { TOOLS, runTool, validateInput, type ToolContext } from '@/lib/assistant/tools'
+import { CompatError, assistantProvider, compatConfig, compatRound, forAnthropic, readDocumentRef } from '@/lib/assistant/compat'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 300
 
 type Msg = Anthropic.Beta.Messages.BetaMessageParam
 type ToolResult = Anthropic.Beta.Messages.BetaToolResultBlockParam
+type ToolUse = Anthropic.Beta.Messages.BetaToolUseBlock
 
 const MODEL = 'claude-opus-5'
 /** Tool rounds per request; a long job resumes on the next message. */
@@ -31,26 +33,31 @@ const MAX_ROUNDS = 24
 export async function GET() {
   const me = await currentUser()
   if (!me) return NextResponse.json({ error: 'Not authorised' }, { status: 401 })
-  return NextResponse.json({ configured: Boolean(process.env.ANTHROPIC_API_KEY) })
+  return NextResponse.json({ configured: Boolean(assistantProvider()) })
 }
 
 export async function POST(req: NextRequest) {
   const me = await currentUser()
   if (!me) return NextResponse.json({ error: 'Not authorised' }, { status: 401 })
-  if (!process.env.ANTHROPIC_API_KEY) {
+  const provider = assistantProvider()
+  if (!provider) {
     return NextResponse.json(
-      { error: 'not_configured', message: 'The assistant needs ANTHROPIC_API_KEY set on the server (Vercel → Settings → Environment Variables).' },
+      { error: 'not_configured', message: 'The assistant needs ANTHROPIC_API_KEY (Claude) or ASSISTANT_API_KEY (a free OpenAI-compatible model) set on the server (Vercel → Settings → Environment Variables).' },
       { status: 503 }
     )
   }
 
   const body = (await req.json().catch(() => null)) as { messages?: Msg[] } | null
-  const messages = Array.isArray(body?.messages) ? [...body.messages] : []
+  // A chat begun on the other provider is made safe for Claude first.
+  const messages = Array.isArray(body?.messages) ? (provider === 'anthropic' ? forAnthropic(body.messages) : [...body.messages]) : []
   if (!messages.length || messages[messages.length - 1].role !== 'user') {
     return NextResponse.json({ error: 'Send the conversation ending with a user message.' }, { status: 400 })
   }
 
-  const client = new Anthropic()
+  /* Claude, or any OpenAI-compatible endpoint (lib/assistant/compat.ts).
+     Both run the same tools through the same loop below. */
+  const client = provider === 'anthropic' ? new Anthropic() : null
+  const compat = compatConfig()
 
   /* Tools call the ERP's own routes as this person. */
   const origin = req.nextUrl.origin
@@ -72,7 +79,7 @@ export async function POST(req: NextRequest) {
       const json = (await res.json().catch(() => ({}))) as Record<string, unknown>
       return { status: res.status, json }
     },
-    readDocument: (id) => readDocument(client, id, fileIds),
+    readDocument: (id) => (client ? readDocument(client, id, fileIds) : readDocumentRef(id)),
     publishImage: (id) => publishImage(id),
     userId: me.id,
     origin,
@@ -82,8 +89,60 @@ export async function POST(req: NextRequest) {
   const stream = new ReadableStream({
     async start(controller) {
       const send = (e: Record<string, unknown>) => controller.enqueue(encoder.encode(`data: ${JSON.stringify(e)}\n\n`))
+      const runUses = (uses: ToolUse[], malformed?: Set<string>): Promise<ToolResult[]> =>
+        Promise.all(
+          uses.map(async (u): Promise<ToolResult> => {
+            const input = (u.input ?? {}) as Record<string, unknown>
+            const invalid = malformed?.has(u.id) ? 'the arguments were not valid JSON' : validateInput(u.name, input)
+            if (invalid) {
+              send({ type: 'step', id: u.id, label: `${u.name}: ${invalid}`, ok: false })
+              return { type: 'tool_result', tool_use_id: u.id, is_error: true, content: `INVALID_INPUT: ${invalid}` }
+            }
+            try {
+              const out = await runTool(u.name, input, ctx)
+              send({ type: 'step', id: u.id, ...out.step })
+              return { type: 'tool_result', tool_use_id: u.id, content: out.content, ...(out.isError ? { is_error: true } : {}) }
+            } catch (e) {
+              send({ type: 'step', id: u.id, label: `${u.name} failed`, ok: false })
+              return { type: 'tool_result', tool_use_id: u.id, is_error: true, content: `Error: ${(e as Error).message}` }
+            }
+          })
+        )
+      const cutOff = (uses: ToolUse[]): Msg => ({
+        role: 'user',
+        content: uses.map((u) => ({
+          type: 'tool_result' as const,
+          tool_use_id: u.id,
+          is_error: true,
+          content: 'The input was cut off before it finished. Retry with a shorter input.',
+        })),
+      })
+
       try {
-        for (let round = 0; round < MAX_ROUNDS; round++) {
+        for (let round = 0; compat && !client && round < MAX_ROUNDS; round++) {
+          const out = await compatRound({
+            cfg: compat,
+            system: `${SYSTEM_PROMPT}\n\n${contextBlock(me)}`,
+            tools: TOOLS,
+            messages,
+            onText: (text) => send({ type: 'text', text }),
+            onTool: (id, name) => send({ type: 'tool', id, name }),
+          })
+          if (out.stop === 'filtered') {
+            send({ type: 'text', text: '\n\nI can’t help with that request.' })
+            break
+          }
+          if (!out.blocks.length) {
+            send({ type: 'text', text: 'The model sent back an empty reply. Please try again.' })
+            break
+          }
+          messages.push({ role: 'assistant', content: out.blocks as unknown as Msg['content'] })
+          const uses = out.blocks.filter((b) => b.type === 'tool_use') as unknown as ToolUse[]
+          if (!uses.length) break
+          messages.push(out.stop === 'length' ? cutOff(uses) : { role: 'user', content: await runUses(uses, out.malformed) })
+        }
+
+        for (let round = 0; client && round < MAX_ROUNDS; round++) {
           const s = client.beta.messages.stream({
             model: MODEL,
             max_tokens: 16000,
@@ -118,49 +177,32 @@ export async function POST(req: NextRequest) {
           messages.push({ role: 'assistant', content: msg.content as Msg['content'] })
           if (msg.stop_reason === 'pause_turn') continue
 
-          const uses = msg.content.filter((b): b is Anthropic.Beta.Messages.BetaToolUseBlock => b.type === 'tool_use')
+          const uses = msg.content.filter((b): b is ToolUse => b.type === 'tool_use')
           if (msg.stop_reason === 'max_tokens') {
             // A tool call cut off mid-input must not run; answer it so
             // the conversation stays valid, and let the model retry.
             if (!uses.length) break
-            messages.push({
-              role: 'user',
-              content: uses.map((u) => ({
-                type: 'tool_result' as const,
-                tool_use_id: u.id,
-                is_error: true,
-                content: 'The input was cut off before it finished. Retry with a shorter input.',
-              })),
-            })
+            messages.push(cutOff(uses))
             continue
           }
           if (msg.stop_reason !== 'tool_use' || !uses.length) break
 
-          const results: ToolResult[] = await Promise.all(
-            uses.map(async (u): Promise<ToolResult> => {
-              const input = (u.input ?? {}) as Record<string, unknown>
-              const invalid = validateInput(u.name, input)
-              if (invalid) {
-                send({ type: 'step', id: u.id, label: `${u.name}: ${invalid}`, ok: false })
-                return { type: 'tool_result', tool_use_id: u.id, is_error: true, content: `INVALID_INPUT: ${invalid}` }
-              }
-              try {
-                const out = await runTool(u.name, input, ctx)
-                send({ type: 'step', id: u.id, ...out.step })
-                return { type: 'tool_result', tool_use_id: u.id, content: out.content, ...(out.isError ? { is_error: true } : {}) }
-              } catch (e) {
-                send({ type: 'step', id: u.id, label: `${u.name} failed`, ok: false })
-                return { type: 'tool_result', tool_use_id: u.id, is_error: true, content: `Error: ${(e as Error).message}` }
-              }
-            })
-          )
+          const results = await runUses(uses)
           messages.push({ role: 'user', content: results })
         }
         send({ type: 'done', messages })
       } catch (e) {
         const err = e as Error & { status?: number }
         const message =
-          err instanceof Anthropic.AuthenticationError
+          err instanceof CompatError
+            ? err.status === 401 || err.status === 403
+              ? 'The assistant’s API key was rejected. Check ASSISTANT_API_KEY.'
+              : err.status === 429
+                ? 'The free model’s usage limit was reached. Try again in a minute.'
+                : err.status === 404
+                  ? `The model wasn’t found. Check ASSISTANT_MODEL and ASSISTANT_BASE_URL. (${err.message})`
+                  : err.message
+            : err instanceof Anthropic.AuthenticationError
             ? 'The Anthropic API key was rejected. Check ANTHROPIC_API_KEY.'
             : err instanceof Anthropic.RateLimitError
               ? 'The assistant is busy right now (rate limited). Try again in a minute.'
