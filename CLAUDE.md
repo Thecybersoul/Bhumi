@@ -301,8 +301,9 @@ WhatsApp]` or `[Voice]`; `lib/assistant/prompt.ts` tells it how to handle each.
 The in-app AI assistant runs on Claude when `ANTHROPIC_API_KEY` is set on Vercel (API billing, separate from any Claude
 subscription). **Free alternative:** set `ASSISTANT_API_KEY` (a Google AI Studio key works; `GEMINI_API_KEY` is also read)
 and the same assistant, tools and screens run on any OpenAI-compatible chat endpoint instead: `ASSISTANT_BASE_URL`
-(default Gemini's `https://generativelanguage.googleapis.com/v1beta/openai`) and `ASSISTANT_MODEL` (default
-`gemini-flash-latest`). Groq, OpenRouter, or a self-hosted Ollama/OpenJarvis server work too. Claude wins when both keys
+(default Gemini's `https://generativelanguage.googleapis.com/v1beta/openai`) and `ASSISTANT_MODEL` (a comma-separated
+list, tried in order; default `gemini-flash-latest,gemini-flash-lite-latest`). A model that answers 503/429/404 is skipped for a
+while and the next one is used, and a connection that stalls for 40 s ends in an error instead of a spinner. Groq, OpenRouter, or a self-hosted Ollama/OpenJarvis server work too. Claude wins when both keys
 are set. `lib/assistant/compat.ts` translates the Anthropic-shaped history to chat-completions and back, so the clients
 don't change; documents are re-sent as base64 each turn (history carries `erp-doc:<id>` in the file_id slot), and
 `forAnthropic()` cleans a compat-started chat before Claude sees it. Free tiers may let the provider read prompts, so
