@@ -20,12 +20,14 @@ type Tool = Anthropic.Beta.Messages.BetaTool
 type AnyBlock = Record<string, unknown>
 
 export const DEFAULT_BASE_URL = 'https://generativelanguage.googleapis.com/v1beta/openai'
-export const DEFAULT_MODEL = 'gemini-flash-latest'
+// Tried in order. A model that is overloaded or gone is skipped for a while, so one busy
+// preview model doesn't slow every request. Comma-separate ASSISTANT_MODEL to change it.
+export const DEFAULT_MODEL = 'gemini-flash-latest,gemini-flash-lite-latest'
 
 export interface CompatConfig {
   baseUrl: string
   apiKey: string
-  model: string
+  models: string[]
 }
 
 export function compatConfig(): CompatConfig | null {
@@ -34,7 +36,7 @@ export function compatConfig(): CompatConfig | null {
   return {
     apiKey,
     baseUrl: (process.env.ASSISTANT_BASE_URL || DEFAULT_BASE_URL).replace(/\/+$/, ''),
-    model: process.env.ASSISTANT_MODEL || DEFAULT_MODEL,
+    models: (process.env.ASSISTANT_MODEL || DEFAULT_MODEL).split(',').map((m) => m.trim()).filter(Boolean),
   }
 }
 
@@ -216,44 +218,80 @@ interface RoundInput {
   allowPrivate?: boolean
 }
 
-const RETRIES = 2
+const RETRIES = 1
+const HEADERS_TIMEOUT_MS = 40_000
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
-async function post(cfg: CompatConfig, body: unknown): Promise<Response> {
-  for (let attempt = 0; ; attempt++) {
-    const res = await fetch(`${cfg.baseUrl}/chat/completions`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${cfg.apiKey}` },
-      body: JSON.stringify(body),
-      cache: 'no-store',
-    })
-    if (res.ok && res.body) return res
-    // Free tiers meter by the minute and a tool loop sends a request
-    // per round, so a short wait usually clears a 429.
-    const retryable = res.status === 429 || res.status === 503
-    if (retryable && attempt < RETRIES) {
-      const after = Number(res.headers.get('retry-after'))
-      await res.body?.cancel().catch(() => {})
-      await sleep(Math.min(Number.isFinite(after) && after > 0 ? after * 1000 : 4000 * (attempt + 1), 20_000))
-      continue
+/** Models that just failed for a reason that is not about this request, and until when. */
+const cooling = new Map<string, number>()
+const COOL_MS: Record<number, number> = { 503: 60_000, 429: 60_000, 500: 30_000, 502: 30_000, 504: 30_000, 404: 600_000 }
+
+async function post(cfg: CompatConfig, body: Record<string, unknown>): Promise<Response> {
+  const now = Date.now()
+  const live = cfg.models.filter((m) => (cooling.get(m) ?? 0) < now)
+  const order = live.length ? live : cfg.models
+  let last: CompatError | null = null
+
+  for (let i = 0; i < order.length; i++) {
+    const model = order[i]
+    const more = i < order.length - 1
+    for (let attempt = 0; ; attempt++) {
+      // A stalled connection must end in an error the person can read, not a spinner.
+      const ctl = new AbortController()
+      const timer = setTimeout(() => ctl.abort(), HEADERS_TIMEOUT_MS)
+      let res: Response
+      try {
+        res = await fetch(`${cfg.baseUrl}/chat/completions`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${cfg.apiKey}` },
+          body: JSON.stringify({ ...body, model }),
+          cache: 'no-store',
+          signal: ctl.signal,
+        })
+      } catch {
+        clearTimeout(timer)
+        last = new CompatError(`${model} did not answer within ${HEADERS_TIMEOUT_MS / 1000} seconds.`, 504)
+        cooling.set(model, Date.now() + COOL_MS[504])
+        break
+      }
+      clearTimeout(timer)
+      if (res.ok && res.body) return res
+
+      const raw = await res.text().catch(() => '')
+      let detail = raw.slice(0, 400)
+      try {
+        const j = JSON.parse(raw) as unknown
+        const e = (Array.isArray(j) ? j[0] : j) as { error?: { message?: string } | string }
+        detail = (typeof e?.error === 'string' ? e.error : e?.error?.message) || detail
+      } catch {
+        /* not JSON; keep the raw text */
+      }
+      last = new CompatError(detail || `The model endpoint answered ${res.status}.`, res.status)
+
+      // The key or the request is wrong: another model will not help.
+      if (res.status === 400 || res.status === 401 || res.status === 403) throw last
+      const cool = COOL_MS[res.status]
+      if (!cool) throw last
+      if (more) {
+        cooling.set(model, Date.now() + cool)
+        break
+      }
+      // Last model standing: one short wait for a busy moment to pass, then give up.
+      if (res.status !== 404 && attempt < RETRIES) {
+        const after = Number(res.headers.get('retry-after'))
+        await sleep(Math.min(Number.isFinite(after) && after > 0 ? after * 1000 : 3000, 10_000))
+        continue
+      }
+      cooling.set(model, Date.now() + cool)
+      throw last
     }
-    const raw = await res.text().catch(() => '')
-    let detail = raw.slice(0, 400)
-    try {
-      const j = JSON.parse(raw) as unknown
-      const e = (Array.isArray(j) ? j[0] : j) as { error?: { message?: string } | string }
-      detail = (typeof e?.error === 'string' ? e.error : e?.error?.message) || detail
-    } catch {
-      /* not JSON; keep the raw text */
-    }
-    throw new CompatError(detail || `The model endpoint answered ${res.status}.`, res.status)
   }
+  throw last ?? new CompatError('No model is configured.', 500)
 }
 
 export async function compatRound({ cfg, system, tools, messages, onText, onTool, allowPrivate = false }: RoundInput): Promise<RoundResult> {
   const pseudo = new Pseudonyms()
   const res = await post(cfg, {
-    model: cfg.model,
     stream: true,
     messages: await toChatMessages(system + PSEUDONYM_NOTE, messages, allowPrivate, pseudo),
     tools: tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.input_schema } })),
