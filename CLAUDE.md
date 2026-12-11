@@ -402,10 +402,9 @@ secret (`lib/meta-signed.ts`). Meta's deauthorize and data-deletion callbacks ar
 with the entry id as its code. Missing entries are added as **Draft**. When the register changes, the listing's
 particulars follow, but only fields that still hold what the sync last wrote (`register_snapshot`), so hand edits
 survive. It never touches status, photo, featured or code. Going live is always one deliberate tap ("Go live"
-with a confirmation, on the listing and on draft cards, app and web). It runs when Listings is opened
-(`GET /api/properties?admin=1`), from the 5-minute reminders job and the daily cron, and on
-`POST /api/properties/register`. To add or change a property, edit the register file and deploy; the listing
-updates itself. `/api/health` reports `register: { entries, listed }` and a probe per recent migration
+with a confirmation, on the listing and on draft cards, app and web). **It no longer runs automatically**: the register is empty and the reminders job, daily cron and Listings
+page load do not call it (it re-created deleted P001–P006 every 5 minutes). It runs only on
+`POST /api/properties/register` and the assistant's `property_register` import. Do not re-add an automatic call. `/api/health` reports `register: { entries, listed }` and a probe per recent migration
 (`schema.migrations`).
 
 ### Documents never pass through the server

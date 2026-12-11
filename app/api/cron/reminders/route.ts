@@ -120,9 +120,6 @@ export async function GET(req: NextRequest) {
     }
   }
 
-  // Keep the Property Register in Listings (cheap when nothing changed).
-  await import('@/lib/register-sync').then((m) => m.syncRegisterIfDue()).catch((e) => console.error('[bhumi] register sync failed', e))
-
   // Instagram posts approved for a time that has now come.
   await import('@/lib/instagram').then((m) => m.publishDue()).catch((e) => console.error('[bhumi] instagram publish failed', e))
   await import('@/lib/instagram').then((m) => m.pollComments()).catch((e) => console.error('[bhumi] instagram comments failed', e))
