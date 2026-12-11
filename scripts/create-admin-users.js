@@ -1,6 +1,8 @@
 /* Create (or reset) the named admin accounts — migration 012.
 
-     node scripts/create-admin-users.js <credentials-file> [--reset]
+     node scripts/create-admin-users.js <credentials-file> [--reset] [--only=<email>]
+
+   --only limits the run to one account, so a reset touches nobody else.
 
    Each account gets a freshly generated password: 20 random
    characters from crypto.randomInt, grouped for readability. Only the
@@ -20,7 +22,6 @@ const { createClient } = require('@supabase/supabase-js')
 const ACCOUNTS = [
   { name: 'Chethan', email: 'chethan@bhumiestates.in' },
   { name: 'Sanjog', email: 'sanjog@bhumiestates.in' },
-  { name: 'Ranjith', email: 'ranjith@bhumiestates.in' },
 ]
 
 function loadEnv() {
@@ -66,6 +67,7 @@ function hashPassword(password) {
 async function main() {
   const out = process.argv[2]
   const reset = process.argv.includes('--reset')
+  const only = (process.argv.find((a) => a.startsWith('--only=')) ?? '').slice(7).toLowerCase()
   if (!out || out.startsWith('--')) {
     console.error('Usage: node scripts/create-admin-users.js <credentials-file-outside-the-repo> [--reset]')
     process.exit(1)
@@ -84,6 +86,7 @@ async function main() {
 
   const lines = []
   for (const a of ACCOUNTS) {
+    if (only && a.email !== only) continue
     const { data: existing, error: readErr } = await sb.from('admin_users').select('id').eq('email', a.email).maybeSingle()
     if (readErr) throw new Error(`${readErr.message} — has migration 012 been applied?`)
     if (existing && !reset) {

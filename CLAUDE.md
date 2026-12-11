@@ -179,7 +179,7 @@ part of the daily flow.
 
 ### Named accounts and the activity trail (migration 012)
 
-The admin runs on named accounts (`admin_users`: Chethan, Sanjog, Ranjith), and they all have the same access.
+The admin runs on named accounts (`admin_users`: Chethan and Sanjog; Ranjith's account was deleted in Dec 2026), and they have the same access apart from WhatsApp and Instagram (see `lib/social.ts`). `create-admin-users.js` takes `--only=<email>` so a reset can touch one account.
 Passwords are stored as scrypt hashes, created by `node scripts/create-admin-users.js <file-outside-repo>`
 (add `--reset` to issue new ones). The script writes plaintext only to that file, never into the repo. A
 session token is `<expiry>.<userId>.<hmac>`, and `currentUser()` in `lib/auth.ts` resolves it to an active
