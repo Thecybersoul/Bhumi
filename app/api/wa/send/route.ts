@@ -3,7 +3,7 @@ import { assertSocial, currentUser } from '@/lib/auth'
 import { logActivity } from '@/lib/activity'
 import { createServiceClient } from '@/lib/supabase'
 import { ingest } from '@/lib/capture'
-import { GRAPH } from '@/lib/wa'
+import { GRAPH, ensureDirectAccount } from '@/lib/wa'
 
 export const dynamic = 'force-dynamic'
 
@@ -24,6 +24,7 @@ export async function POST(req: NextRequest) {
   const { data: t } = await sb.from('wa_threads').select('id,title,phone_norm,status,is_group').eq('id', body.thread_id).maybeSingle()
   if (!t) return NextResponse.json({ error: 'No such chat' }, { status: 404 })
   if (!t.phone_norm || t.is_group) return NextResponse.json({ error: 'This chat has no WhatsApp number to reply to (it came from an import or Instagram).' }, { status: 400 })
+  await ensureDirectAccount().catch(() => {})
   const { data: acct } = await sb.from('wa_accounts').select('phone_number_id,token').eq('status', 'connected').order('connected_at').limit(1).maybeSingle()
   if (!acct) return NextResponse.json({ error: 'WhatsApp is not connected. Connect it in the WhatsApp Inbox first.' }, { status: 400 })
 

@@ -350,6 +350,8 @@ held chats' media is not fetched. Env: `META_APP_ID`, `META_APP_SECRET`, `WA_CON
 `GRAPH_VERSION`. The API cannot read existing groups. An Android notification reader was built and removed at the
 owner's request; do not bring it back. Not built yet: the app screens for Inbox and Instagram.
 
+**Direct number (no GST needed).** A number registered straight on the Cloud API, owned by the Bhumi Estates portfolio, works without Embedded Signup or Tech Provider status: set `WA_PHONE_NUMBER_ID`, `WA_WABA_ID` and `WA_ACCESS_TOKEN` (permanent system-user token) on Vercel, and `ensureDirectAccount()` (`lib/wa.ts`) upserts it into `wa_accounts` and subscribes its WABA to the webhook on first use. Such a number cannot also be in the WhatsApp phone app.
+
 **WhatsApp from Claude.** Connector tools `wa_list_chats`, `wa_read_chat`, `wa_search` (read-only, business chats
 only) and `wa_send_message` (`POST /api/wa/send`, needs `confirmed: true`, only within Meta's 24-hour window; the
 only path that sends through Meta). `lib/assistant/prompt.ts` tells Claude to show the text and send only when told.

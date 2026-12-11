@@ -48,12 +48,38 @@ async function graph<T = Record<string, unknown>>(path: string, token: string, i
   return json
 }
 
+/* A number registered straight on the Cloud API (no Embedded Signup, so no Tech Provider
+   status or Business Verification needed): WA_PHONE_NUMBER_ID, WA_WABA_ID and WA_ACCESS_TOKEN
+   (a permanent system-user token from the Bhumi Estates business portfolio) on Vercel. The
+   number is kept in wa_accounts like any other, and its WABA is subscribed to our webhook. */
+let directDone = ''
+export async function ensureDirectAccount(): Promise<void> {
+  const pnid = process.env.WA_PHONE_NUMBER_ID
+  const waba = process.env.WA_WABA_ID
+  const token = process.env.WA_ACCESS_TOKEN
+  if (!pnid || !waba || !token) return
+  const key = `${pnid}:${token.slice(-8)}`
+  if (directDone === key) return
+  const info = await graph<{ display_phone_number?: string; verified_name?: string }>(`/${pnid}?fields=display_phone_number,verified_name`, token).catch(() => ({}) as { display_phone_number?: string; verified_name?: string })
+  let err = ''
+  await graph(`/${waba}/subscribed_apps`, token, { method: 'POST' }).catch((e) => (err = `Webhook subscription: ${(e as Error).message}`))
+  const { error } = await db()
+    .from('wa_accounts')
+    .upsert(
+      { phone_number_id: pnid, waba_id: waba, token, status: 'connected', display_phone: info.display_phone_number ?? '', verified_name: info.verified_name ?? '', history_sync: 'not_requested', connected_by: 'Direct registration', last_error: err, updated_at: new Date().toISOString() },
+      { onConflict: 'phone_number_id' }
+    )
+  if (!error) directDone = key
+}
+
 export async function listAccounts(): Promise<Omit<WaAccount, 'token'>[]> {
+  await ensureDirectAccount().catch(() => {})
   const { data } = await db().from('wa_accounts').select('id,phone_number_id,waba_id,display_phone,verified_name,status,history_sync,history_progress,last_inbound_at,last_error,connected_by,connected_at').order('connected_at')
   return (data ?? []) as Omit<WaAccount, 'token'>[]
 }
 
 export async function accountByPhoneId(phoneNumberId: string): Promise<WaAccount | null> {
+  await ensureDirectAccount().catch(() => {})
   const { data } = await db().from('wa_accounts').select('*').eq('phone_number_id', phoneNumberId).eq('status', 'connected').maybeSingle()
   return (data as WaAccount) ?? null
 }
