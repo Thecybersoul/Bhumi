@@ -419,6 +419,22 @@ mandate days left, a 0–100 quality score listing what is missing (`ready_to_go
 red/amber/green risk with reasons. `/api/inventory` (GET `?property_id=`, POST a fact, DELETE `?id=`), Claude tool
 `listing_dossier`. Advisory: it does not block Go live. No screens yet.
 
+### Market, growth and the agent layer, Phases 3–6 (migration 035)
+
+Backend only, used through Claude. `lib/insights.ts` computes everything read-only from ERP data, each result with its
+reasons: lead score 0–100 (`leadScore`), morning brief, market stats and pricing from `comps`, lost-deal analysis, owner
+report (no buyer names), pitch pack, portal listing text, advisor leaderboard against `targets`, associate leaderboard,
+JV model and feasibility screens. `GET /api/insights?kind=` serves them; `/api/calc/dev` the two calculators. Plain tables
+go through `lib/crud.ts` (`comps`, `map_shapes` as GeoJSON, `tracker_items` for approvals/projects/outdoor/compliance,
+`kyc_records` with the number kept masked, `targets` via PUT), `/api/checkins` records a position and the distance to a
+parcel, `/api/export?kind=tally|audit` gives CSVs. Associates: click-to-accept agreement (`lib/agreement.ts`, bump
+`AGREEMENT_VERSION` when the wording changes, the text is a draft for the firm's lawyer) at `/api/partner/agreement`,
+and client registration at `/api/partner/registrations` (first to register a phone owns it for 90 days; a client already
+in our records is refused; needs the agreement accepted). The team settles registrations and records RERA/KYC at
+`/api/registrations`. Claude tools: `insights`, `workbench`, `dev_calc`, `associate_registrations`, `check_in`.
+Comps are logged by hand (no free Kaveri API); parcel/zone layers are drawn by the team. Not built: two-factor sign-in
+(K3), the client portal (K5), and screens for any of this.
+
 ### Bhumi Associates: co-brokers with a login (migration 031)
 
 Outside co-brokers sign in to a separate portal at `/partner` (`components/partner/Portal.tsx`, API `/api/partner/*`).

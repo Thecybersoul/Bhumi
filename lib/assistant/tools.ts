@@ -389,6 +389,31 @@ export const TOOLS: Tool[] = [
     input_schema: obj({ action: en(['get', 'add']), property_id: str, kind: en(['survey', 'chain', 'mandate', 'opinion', 'price']), fields: { type: 'object', additionalProperties: true } }, ['action', 'property_id']),
   },
   {
+    name: 'insights',
+    description: 'Read-only intelligence from the ERP\u2019s own data. kind: brief (what needs action today; person optional), lead_scores (open leads ranked 0\u2013100 with reasons), market (comps by locality and quarterly trend; locality optional), pricing (a listing\u2019s ask vs comps with a recommended ask and negotiation range; property_id), lost (why leads and deals are lost, who to re-engage), owner_report (what to tell the landowner, no buyer names; property_id, days), pitch (facts for a mandate pitch; property_id), listing_text (copy for the free portal postings; property_id), leaderboard (advisors vs targets; period YYYY-MM), associates (associate leaderboard). Draft any message from the returned facts only, and show it for approval; never send it.',
+    input_schema: obj({ kind: en(['brief', 'lead_scores', 'market', 'pricing', 'lost', 'owner_report', 'pitch', 'listing_text', 'leaderboard', 'associates']), property_id: str, locality: str, person: str, period: str, days: num, limit: num }, ['kind']),
+  },
+  {
+    name: 'workbench',
+    description: 'Lists and edits the team\u2019s working records. resource: comps (comparable sales: locality, price_cr, extent_guntas, registered_on, source), map (GeoJSON shapes: kind parcel/zone/corridor/infra/competitor, name, geojson, property_id), tracker (approvals, project milestones, outdoor bookings, compliance renewals: kind approval/project/outdoor/compliance, title, authority, status Open/In progress/Blocked/Done, started_on, due_on), kyc (contact_id, doc_type, number \u2014 kept masked, verified), targets (person, period YYYY-MM, metric deals_closed/leads_added/site_visits/commission_lakh, target; remove = target null). action list (filters optional), add, change (id), remove (id, only when asked).',
+    input_schema: obj({ resource: en(['comps', 'map', 'tracker', 'kyc', 'targets']), action: en(['list', 'add', 'change', 'remove']), id: str, filters: { type: 'object', additionalProperties: { type: 'string' } }, fields: { type: 'object', additionalProperties: true } }, ['resource', 'action']),
+  },
+  {
+    name: 'dev_calc',
+    description: 'Screening calculators for land deals. model jv: land_cost_cr, saleable_sqft, sale_rate_per_sqft, build_cost_per_sqft, owner_area_share_pct or owner_revenue_share_pct, other_cost_pct; returns margins and a sale-rate sensitivity. model feasibility: plot_sqft, far, efficiency_pct, sale_rate_per_sqft, build_cost_per_sqft, other_cost_pct, developer_margin_pct; returns saleable area and residual land value. Rough screening only.',
+    input_schema: obj({ model: en(['jv', 'feasibility']), inputs: { type: 'object', additionalProperties: { type: 'number' } } }, ['model', 'inputs']),
+  },
+  {
+    name: 'associate_registrations',
+    description: 'Clients that Bhumi Associates registered (protected 90 days, first to register wins). action list; settle (id, status Converted/Rejected/Expired/Active); compliance (contact_id, rera_number, rera_valid_till, kyc_status Pending/Collected/Verified).',
+    input_schema: obj({ action: en(['list', 'settle', 'compliance']), id: str, status: str, contact_id: str, rera_number: str, rera_valid_till: str, kyc_status: str }, ['action']),
+  },
+  {
+    name: 'check_in',
+    description: 'Record a field check-in with the person\u2019s position (lat, lng), optionally against a listing so the distance to the site is checked. Use only when the person gives their location.',
+    input_schema: obj({ lat: num, lng: num, property_id: str, label: str }, ['lat', 'lng']),
+  },
+  {
     name: 'finance_rates',
     description: 'The statutory rates in force (GST, TDS 194H and 194-IA, stamp duty, cess, surcharge, registration). action get, or set to change them: only when the person asks, with the exact new values. Keys: gst_pct, tds_194h_pct, tds_194ia_pct, tds_194ia_threshold_cr, stamp_duty_pct, stamp_cess_pct_of_duty, stamp_surcharge_urban_pct_of_duty, stamp_surcharge_rural_pct_of_duty, registration_pct. A null value restores the default.',
     input_schema: obj({ action: en(['get', 'set']), changes: { type: 'object', additionalProperties: { type: ['number', 'null'] } } }, ['action']),
@@ -1243,6 +1268,58 @@ export async function runTool(name: string, input: Record<string, unknown>, ctx:
       const err = errorOf(r)
       if (err) return fail('Listing dossier', err)
       return { content: json(r.json), step: { label: i.action === 'add' ? `Added a ${i.kind} record` : 'Opened the listing dossier', href: hrefFor('property', String(i.property_id)), ok: true } }
+    }
+
+    case 'insights': {
+      const q = new URLSearchParams()
+      for (const k of ['kind', 'property_id', 'locality', 'person', 'period', 'days', 'limit']) if (i[k] !== undefined && i[k] !== '') q.set(k, String(i[k]))
+      const r = await ctx.call('GET', `/api/insights?${q}`)
+      const err = errorOf(r)
+      if (err) return fail('Insights', err)
+      return { content: json(r.json), step: { label: `Looked at ${String(i.kind).replace(/_/g, ' ')}`, href: i.property_id ? hrefFor('property', String(i.property_id)) : undefined, ok: true } }
+    }
+
+    case 'workbench': {
+      const base = `/api/${i.resource === 'map' ? 'map' : i.resource}`
+      const f = (i.fields ?? {}) as Record<string, unknown>
+      let r
+      if (i.resource === 'targets') {
+        r = i.action === 'list' ? await ctx.call('GET', `${base}${(i.filters as Record<string, string> | undefined)?.period ? `?period=${encodeURIComponent((i.filters as Record<string, string>).period)}` : ''}`) : await ctx.call('PUT', base, i.action === 'remove' ? { ...f, target: null } : f)
+      } else if (i.action === 'list') {
+        r = await ctx.call('GET', `${base}?${new URLSearchParams((i.filters as Record<string, string> | undefined) ?? {})}`)
+      } else if (i.action === 'add') {
+        r = await ctx.call('POST', base, f)
+      } else if (i.action === 'change') {
+        r = await ctx.call('PATCH', `${base}?id=${encodeURIComponent(String(i.id))}`, f)
+      } else {
+        r = await ctx.call('DELETE', `${base}?id=${encodeURIComponent(String(i.id))}`)
+      }
+      const err = errorOf(r)
+      if (err) return fail(`Couldn\u2019t ${i.action} ${i.resource}`, err)
+      return { content: json(r.json), step: { label: `${({ list: 'Read', add: 'Added to', change: 'Changed', remove: 'Removed from' } as Record<string, string>)[String(i.action)]} ${i.resource}`, ok: true } }
+    }
+
+    case 'dev_calc': {
+      const q = new URLSearchParams({ model: String(i.model) })
+      for (const [k, v] of Object.entries((i.inputs ?? {}) as Record<string, unknown>)) q.set(k, String(v))
+      const r = await ctx.call('GET', `/api/calc/dev?${q}`)
+      const err = errorOf(r)
+      if (err) return fail('Calculator', err)
+      return { content: json(r.json), step: { label: i.model === 'jv' ? 'Ran the JV model' : 'Ran the feasibility screen', ok: true } }
+    }
+
+    case 'associate_registrations': {
+      const r = i.action === 'list' ? await ctx.call('GET', '/api/registrations') : i.action === 'settle' ? await ctx.call('PATCH', `/api/registrations?id=${encodeURIComponent(String(i.id))}`, { status: i.status }) : await ctx.call('PUT', '/api/registrations', { contact_id: i.contact_id, rera_number: i.rera_number, rera_valid_till: i.rera_valid_till, kyc_status: i.kyc_status })
+      const err = errorOf(r)
+      if (err) return fail('Associate registrations', err)
+      return { content: json(r.json), step: { label: i.action === 'list' ? 'Read associate registrations' : i.action === 'settle' ? 'Settled an associate registration' : 'Updated an associate\u2019s RERA / KYC', ok: true } }
+    }
+
+    case 'check_in': {
+      const r = await ctx.call('POST', '/api/checkins', { lat: i.lat, lng: i.lng, property_id: i.property_id, label: i.label })
+      const err = errorOf(r)
+      if (err) return fail('Check-in', err)
+      return { content: json(r.json), step: { label: 'Checked in', ok: true } }
     }
 
     case 'finance_rates': {
