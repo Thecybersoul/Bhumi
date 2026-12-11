@@ -333,6 +333,62 @@ export const TOOLS: Tool[] = [
     ),
   },
   {
+    name: 'deal_room',
+    description:
+      'A deal\u2019s room: every offer and counter, the milestones to registration (token, diligence, agreement, TDS 194-IA, stamp duty, registration, khata, invoiced, collected, agents paid), and its money: gross commission, each agent\u2019s share with TDS 194H, expenses, invoices, received, outstanding, and net to Bhumi. Read-only.',
+    input_schema: obj({ transaction_id: str }, ['transaction_id']),
+  },
+  {
+    name: 'log_offer',
+    description: 'Record an offer, counter, acceptance, rejection or withdrawal on a deal, by the buyer or the seller, with the amount in crore and any terms.',
+    input_schema: obj({ transaction_id: str, party: en(['Buyer', 'Seller']), kind: en(['Offer', 'Counter', 'Accepted', 'Rejected', 'Withdrawn']), amount_cr: num, terms: str, valid_until: { ...str, description: 'YYYY-MM-DD' } }, ['transaction_id', 'party', 'kind']),
+  },
+  {
+    name: 'update_milestone',
+    description: 'Mark a deal-room milestone Done, Pending or Skipped, or set its due date or note. Keys: token, diligence, agreement, tds_194ia, stamp, registration, khata, invoiced, collected, agents_paid. Call deal_room first so the milestones exist.',
+    input_schema: obj({ transaction_id: str, key: str, status: en(['Pending', 'Done', 'Skipped']), due_on: { ...str, description: 'YYYY-MM-DD' }, note: str }, ['transaction_id', 'key']),
+  },
+  {
+    name: 'add_expense',
+    description: 'Record money spent on a deal or a listing (site visit, travel, legal, survey, marketing, documentation, government fees, hospitality), for its profit and loss.',
+    input_schema: obj({ transaction_id: str, property_id: str, category: en(['Site visit', 'Travel', 'Legal', 'Survey', 'Marketing', 'Documentation', 'Government fees', 'Hospitality', 'Other']), amount_inr: num, spent_on: str, vendor: str, note: str }, ['category', 'amount_inr']),
+  },
+  {
+    name: 'invoices',
+    description:
+      'Commission invoices with GST and receivables. action list (optionally for a deal), receivables (what is outstanding, oldest first), create (a Draft; amount defaults to what the deal has not invoiced yet), issue, cancel, or payment (money received, with any TDS the payer deducted). Issuing and recording money change the books: do them only when the person asks.',
+    input_schema: obj(
+      {
+        action: en(['list', 'receivables', 'create', 'issue', 'cancel', 'payment']),
+        id: { ...str, description: 'invoice id, for issue, cancel, payment' },
+        transaction_id: str,
+        bill_to_name: str,
+        bill_to_gstin: str,
+        bill_to_address: str,
+        place_of_supply: { ...str, description: 'State; Karnataka gives CGST+SGST, others IGST' },
+        taxable_inr: num,
+        description: str,
+        due_date: str,
+        amount_inr: num,
+        tds_inr: num,
+        received_on: str,
+        mode: str,
+        reference: str,
+      },
+      ['action']
+    ),
+  },
+  {
+    name: 'approvals',
+    description: 'Things that need a second person\u2019s yes (discount, commission split, expense, going live). action list (pending by default), request, or decide (Approved/Rejected; never by the person who asked; only when the person deciding says so).',
+    input_schema: obj({ action: en(['list', 'request', 'decide']), id: str, kind: en(['Discount', 'Commission', 'Expense', 'Go live', 'Other']), summary: str, entity_type: str, entity_id: str, entity_label: str, amount_inr: num, decision: en(['Approved', 'Rejected']), note: str, status: str }, ['action']),
+  },
+  {
+    name: 'stamp_duty',
+    description: 'Karnataka stamp duty, cess, surcharge and registration fee on a sale, plus the buyer\u2019s TDS under s.194-IA, from the sale price (and guidance value) in crore. Rates are defaults the firm\u2019s CA should confirm; say so when quoting.',
+    input_schema: obj({ consideration_cr: num, guidance_cr: num, area: en(['urban', 'rural']) }, ['consideration_cr']),
+  },
+  {
     name: 'create_contact',
     description:
       "Save a person to Contacts: a client, landowner, lawyer or surveyor. For an outside agent/broker, include role 'Agent' and their agency, areas and usual share. Refuses a duplicate phone or email and names who has it.",
@@ -1121,6 +1177,63 @@ export async function runTool(name: string, input: Record<string, unknown>, ctx:
       const err = errorOf(r)
       if (err) return fail('Couldn’t update the deal', err)
       return { content: json({ ok: true }), step: { label: `Updated deal (${Object.keys(i.changes as object).join(', ')})`, href: hrefFor('transaction', id), ok: true } }
+    }
+
+    case 'deal_room': {
+      const r = await ctx.call('GET', `/api/transactions/${String(i.transaction_id)}/room`)
+      const err = errorOf(r)
+      if (err) return fail('Couldn\u2019t open the deal room', err)
+      return { content: json(r.json), step: { label: 'Opened the deal room', href: hrefFor('transaction', String(i.transaction_id)), ok: true } }
+    }
+
+    case 'log_offer': {
+      const r = await ctx.call('POST', `/api/transactions/${String(i.transaction_id)}/room`, { action: 'offer', ...i })
+      const err = errorOf(r)
+      if (err) return fail('Offer not recorded', err)
+      return { content: json(r.json), step: { label: `${i.party} ${String(i.kind).toLowerCase()}${i.amount_cr !== undefined ? ` at \u20b9${i.amount_cr} Cr` : ''}`, href: hrefFor('transaction', String(i.transaction_id)), ok: true } }
+    }
+
+    case 'update_milestone': {
+      const r = await ctx.call('POST', `/api/transactions/${String(i.transaction_id)}/room`, { action: 'milestone', ...i })
+      const err = errorOf(r)
+      if (err) return fail('Milestone not updated', err)
+      return { content: json(r.json), step: { label: `Milestone ${i.key}${i.status ? `: ${i.status}` : ''}`, href: hrefFor('transaction', String(i.transaction_id)), ok: true } }
+    }
+
+    case 'add_expense': {
+      const r = await ctx.call('POST', '/api/expenses', i)
+      const err = errorOf(r)
+      if (err) return fail('Expense not recorded', err)
+      return { content: json(r.json), step: { label: `Expense \u20b9${Number(i.amount_inr).toLocaleString('en-IN')} (${i.category})`, ok: true } }
+    }
+
+    case 'invoices': {
+      const a = String(i.action)
+      const r =
+        a === 'list'
+          ? await ctx.call('GET', `/api/invoices${i.transaction_id ? `?transaction_id=${encodeURIComponent(String(i.transaction_id))}` : ''}`)
+          : a === 'receivables'
+            ? await ctx.call('GET', '/api/invoices?summary=1')
+            : await ctx.call('POST', '/api/invoices', { ...i, action: a })
+      const err = errorOf(r)
+      if (err) return fail('Invoice action failed', err)
+      return { content: json(r.json), step: { label: a === 'list' ? 'Read invoices' : a === 'receivables' ? 'Read receivables' : `Invoice: ${a}`, ok: true } }
+    }
+
+    case 'approvals': {
+      const a = String(i.action)
+      const r = a === 'list' ? await ctx.call('GET', `/api/approvals?status=${encodeURIComponent(String(i.status ?? 'Pending'))}`) : await ctx.call('POST', '/api/approvals', { ...i, action: a })
+      const err = errorOf(r)
+      if (err) return fail('Approval action failed', err)
+      return { content: json(r.json), step: { label: a === 'list' ? 'Read approvals' : a === 'request' ? 'Asked for approval' : `Approval ${String(i.decision ?? '').toLowerCase()}`, ok: true } }
+    }
+
+    case 'stamp_duty': {
+      const q = new URLSearchParams({ consideration_cr: String(i.consideration_cr), guidance_cr: String(i.guidance_cr ?? ''), area: String(i.area ?? 'urban') })
+      const r = await ctx.call('GET', `/api/calc/stamp-duty?${q}`)
+      const err = errorOf(r)
+      if (err) return fail('Couldn\u2019t work out stamp duty', err)
+      return { content: json(r.json), step: { label: 'Worked out stamp duty and registration', ok: true } }
     }
 
     case 'create_contact': {

@@ -398,6 +398,18 @@ the Personal list) then `history`, each allowed once within 24 h. The webhook al
 secret (`lib/meta-signed.ts`). Meta's deauthorize and data-deletion callbacks are `/api/meta/deauthorize` and
 `/api/meta/data-deletion` (signed_request).
 
+### Deals and money, Phase 1 (migration 032)
+
+`lib/finance.ts` is the money engine: gross commission from `transactions.commission_type/value` (Percentage of
+`deal_value_cr`, or Flat in lakh), each agent's share from `contact_links.share_type/value` with TDS s.194H, expenses,
+invoices and payments, net to Bhumi. **Statutory rates (GST 18, TDS 194H 2, TDS 194-IA 1 at ₹50 L, Karnataka stamp duty 5
++ cess 10% + surcharge 3%/2% of duty, registration 1) are defaults for the CA to confirm**; each has a `RATE_*` env
+override and every result returns the rates used. Routes: `/api/transactions/[id]/room` (offers, milestones seeded from
+`MILESTONES`, finance), `/api/expenses`, `/api/invoices` (Draft → Issued → Part paid → Paid, numbers
+`BE/<FY>/0001`, CGST+SGST in Karnataka else IGST, `?summary=1` receivables), `/api/approvals` (the requester can
+never decide), `/api/calc/stamp-duty`. Claude tools: `deal_room`, `log_offer`, `update_milestone`,
+`add_expense`, `invoices`, `approvals`, `stamp_duty`. No screens yet: the backend is used through Claude.
+
 ### Bhumi Associates: co-brokers with a login (migration 031)
 
 Outside co-brokers sign in to a separate portal at `/partner` (`components/partner/Portal.tsx`, API `/api/partner/*`).
