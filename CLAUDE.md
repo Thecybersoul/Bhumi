@@ -411,6 +411,14 @@ loaded by `loadRates()` (30 s cache). Every result returns the rates used. Route
 never decide), `/api/calc/stamp-duty`. Claude tools: `deal_room`, `log_offer`, `update_milestone`,
 `add_expense`, `invoices`, `approvals`, `stamp_duty`. No screens yet: the backend is used through Claude.
 
+### Inventory truth, Phase 2 (migration 034)
+
+Every fact about a listing is one row in `property_facts` (`kind`: survey, chain, mandate, opinion, price; `data` JSON).
+`lib/inventory.ts` cleans each kind and derives the rest: RTC-vs-sale extent mismatches, title-chain gaps and years covered,
+mandate days left, a 0–100 quality score listing what is missing (`ready_to_go_live` at 70+ and not Red), and a
+red/amber/green risk with reasons. `/api/inventory` (GET `?property_id=`, POST a fact, DELETE `?id=`), Claude tool
+`listing_dossier`. Advisory: it does not block Go live. No screens yet.
+
 ### Bhumi Associates: co-brokers with a login (migration 031)
 
 Outside co-brokers sign in to a separate portal at `/partner` (`components/partner/Portal.tsx`, API `/api/partner/*`).

@@ -384,6 +384,11 @@ export const TOOLS: Tool[] = [
     input_schema: obj({ action: en(['list', 'request', 'decide']), id: str, kind: en(['Discount', 'Commission', 'Expense', 'Go live', 'Other']), summary: str, entity_type: str, entity_id: str, entity_label: str, amount_inr: num, decision: en(['Approved', 'Rejected']), note: str, status: str }, ['action']),
   },
   {
+    name: 'listing_dossier',
+    description: 'One listing\u2019s truth: survey numbers (with RTC vs sale extent checks), the title chain (with gaps and years covered), mandate and expiry, legal opinions, price history, a 0\u2013100 quality score with what is missing, and a red/amber/green risk with reasons. action get, or add a fact: kind survey (survey_no, hissa, village, khata_type A/B/E, khata_no, rtc_extent_guntas, sale_extent_guntas, owner_name), chain (from_party, to_party, deed_type, deed_date, doc_ref), mandate (type Exclusive/Open, owner, start, expires, commission), opinion (lawyer, status Requested/Received/Cleared/Adverse, requested_on, received_on, fee_inr, summary), price (price_cr, note).',
+    input_schema: obj({ action: en(['get', 'add']), property_id: str, kind: en(['survey', 'chain', 'mandate', 'opinion', 'price']), fields: { type: 'object', additionalProperties: true } }, ['action', 'property_id']),
+  },
+  {
     name: 'finance_rates',
     description: 'The statutory rates in force (GST, TDS 194H and 194-IA, stamp duty, cess, surcharge, registration). action get, or set to change them: only when the person asks, with the exact new values. Keys: gst_pct, tds_194h_pct, tds_194ia_pct, tds_194ia_threshold_cr, stamp_duty_pct, stamp_cess_pct_of_duty, stamp_surcharge_urban_pct_of_duty, stamp_surcharge_rural_pct_of_duty, registration_pct. A null value restores the default.',
     input_schema: obj({ action: en(['get', 'set']), changes: { type: 'object', additionalProperties: { type: ['number', 'null'] } } }, ['action']),
@@ -1231,6 +1236,13 @@ export async function runTool(name: string, input: Record<string, unknown>, ctx:
       const err = errorOf(r)
       if (err) return fail('Approval action failed', err)
       return { content: json(r.json), step: { label: a === 'list' ? 'Read approvals' : a === 'request' ? 'Asked for approval' : `Approval ${String(i.decision ?? '').toLowerCase()}`, ok: true } }
+    }
+
+    case 'listing_dossier': {
+      const r = i.action === 'add' ? await ctx.call('POST', '/api/inventory', { ...(i.fields as object), property_id: i.property_id, kind: i.kind }) : await ctx.call('GET', `/api/inventory?property_id=${encodeURIComponent(String(i.property_id))}`)
+      const err = errorOf(r)
+      if (err) return fail('Listing dossier', err)
+      return { content: json(r.json), step: { label: i.action === 'add' ? `Added a ${i.kind} record` : 'Opened the listing dossier', href: hrefFor('property', String(i.property_id)), ok: true } }
     }
 
     case 'finance_rates': {
