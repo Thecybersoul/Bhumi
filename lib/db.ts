@@ -73,7 +73,9 @@ async function read<T>(
   fallback: T,
   build: (q: ReturnType<ReturnType<typeof createServiceClient>['from']>) => PromiseLike<{ data: unknown; error: { message: string } | null }>,
   /** false for a query with its own .limit(), which .range() would override. */
-  paged = true
+  paged = true,
+  /** true: a query that succeeds with no rows is a real, empty answer, not a cue for the seed. */
+  emptyIsLive = false
 ): Promise<Result<T>> {
   if (!hasSupabase()) return { data: fallback, source: 'fallback' }
   try {
@@ -83,6 +85,7 @@ async function read<T>(
       : await build(supabase.from(table))
     if (error) return { data: fallback, source: 'fallback', error: error.message }
     if (!data || (Array.isArray(data) && data.length === 0)) {
+      if (emptyIsLive) return { data: [] as unknown as T, source: 'live' }
       return { data: fallback, source: 'fallback' }
     }
     return { data: data as T, source: 'live' }
@@ -98,7 +101,7 @@ export async function getProperties(opts: { admin?: boolean } = {}): Promise<Res
   return read<Property[]>('properties', fallback, (q) => {
     const base = q.select('*').order('created_at', { ascending: false })
     return opts.admin ? base : base.eq('status', 'Live')
-  })
+  }, true, true) // deleting every listing must leave none, not bring the demo ones back
 }
 
 export async function getFeaturedProperties(limit = 3): Promise<Result<Property[]>> {
