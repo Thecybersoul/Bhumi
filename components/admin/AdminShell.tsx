@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import {
   Activity,
+  Handshake,
   Bell,
   Target,
   CircleCheck,
@@ -47,6 +48,7 @@ const nav: { group: string; items: Item[] }[] = [
       { href: '/admin/dashboard', label: 'Home', icon: House },
       { href: '/admin/crm', label: 'Sales funnel', icon: Target, hint: 'Prospects, leads, deals & playbook', match: '/admin/crm' },
       { href: '/admin/properties', label: 'Listings', icon: Map, hint: 'Marketplace & verification', match: '/admin/properties' },
+      { href: '/admin/associates', label: 'Bhumi Associates', icon: Handshake, hint: 'Co-brokers with their own login', match: '/admin/associates' },
       { href: '/admin/meetings', label: 'Meetings', icon: Users, hint: 'Visits, calls & discussions', match: '/admin/meetings' },
       { href: '/admin/notes-tasks', label: 'Tasks & notes', icon: CircleCheck },
       { href: '/admin/inbox', label: 'WhatsApp Inbox', icon: Inbox, hint: 'Captured business chats, filed by Claude', match: '/admin/inbox', social: true },

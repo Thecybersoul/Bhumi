@@ -396,6 +396,23 @@ the Personal list) then `history`, each allowed once within 24 h. The webhook al
 secret (`lib/meta-signed.ts`). Meta's deauthorize and data-deletion callbacks are `/api/meta/deauthorize` and
 `/api/meta/data-deletion` (signed_request).
 
+### Bhumi Associates: co-brokers with a login (migration 031)
+
+Outside co-brokers sign in to a separate portal at `/partner` (`components/partner/Portal.tsx`, API `/api/partner/*`).
+An associate is an agent contact plus an `associate_accounts` row (email, scrypt hash, status invited/active/suspended,
+one-time invite whose SHA-256 is stored, 7-day expiry). Access is per record: `contact_links.portal = true` with
+`side` 'Buyer side' or 'Seller side', on a property or transaction only. The team manages it at `/admin/associates`
+(`/api/associates`: invite, resend, suspend, reinstate, remove, grant, revoke); invites email from info@ when Gmail is
+connected, and the link is always shown once to copy. **Isolation is the design:** the portal session is its own cookie
+(`bhumi_associate`) holding a `signPayload` token with `k:'associate'`, which neither `proxy.ts` nor
+`currentUser()` accepts, and the portal never calls admin routes. Every portal handler runs `requireAssociate()` then
+`grantFor()`; a record they were not given is a 404. `propertyView`/`transactionView`/`termsView` in
+`lib/associates.ts` are the only way record data reaches them: their side's client only, never the other party, the
+firm's commission, advisor, risk notes or internal notes. Their notes and uploads go into `notes`/`documents` with
+`associate_contact_id` (uploads only under `associate/<contact>/`, 25 MB, document and image types), so the team sees
+them on the record and in Team activity, and the associate sees only their own. Add a field to what associates see
+only by adding it to those serializers.
+
 ### The Property Register is kept in Listings (migration 020)
 
 `lib/data/property-register.ts` is the team's register (P001…). `lib/register-sync.ts` keeps a listing for each entry,

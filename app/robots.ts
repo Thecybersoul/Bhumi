@@ -10,7 +10,7 @@ export default function robots(): MetadataRoute.Robots {
         allow: '/',
         // The admin, the API and the installable ERP app (/app) are not
         // public pages.
-        disallow: ['/admin', '/api/', '/app'],
+        disallow: ['/admin', '/api/', '/app', '/partner'],
       },
     ],
     sitemap: `${base}/sitemap.xml`,
