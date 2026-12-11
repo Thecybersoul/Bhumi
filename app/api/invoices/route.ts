@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { assertAdmin, currentUser } from '@/lib/auth'
 import { logActivity } from '@/lib/activity'
 import { createServiceClient } from '@/lib/supabase'
-import { RATES, RATES_NOTE, dealFinance, gstSplit, nextInvoiceNumber, refreshInvoiceStatus } from '@/lib/finance'
+import { RATES, RATES_NOTE, loadRates, dealFinance, gstSplit, nextInvoiceNumber, refreshInvoiceStatus } from '@/lib/finance'
 
 export const dynamic = 'force-dynamic'
 
@@ -51,6 +51,7 @@ export async function POST(req: NextRequest) {
   if (denied) return denied
   const me = await currentUser()
   const by = me?.name ?? 'ERP'
+  await loadRates()
   const b = (await req.json().catch(() => null)) as Record<string, unknown> | null
   if (!b) return bad('Invalid request body')
   const sb = createServiceClient()

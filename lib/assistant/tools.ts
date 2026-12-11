@@ -384,6 +384,11 @@ export const TOOLS: Tool[] = [
     input_schema: obj({ action: en(['list', 'request', 'decide']), id: str, kind: en(['Discount', 'Commission', 'Expense', 'Go live', 'Other']), summary: str, entity_type: str, entity_id: str, entity_label: str, amount_inr: num, decision: en(['Approved', 'Rejected']), note: str, status: str }, ['action']),
   },
   {
+    name: 'finance_rates',
+    description: 'The statutory rates in force (GST, TDS 194H and 194-IA, stamp duty, cess, surcharge, registration). action get, or set to change them: only when the person asks, with the exact new values. Keys: gst_pct, tds_194h_pct, tds_194ia_pct, tds_194ia_threshold_cr, stamp_duty_pct, stamp_cess_pct_of_duty, stamp_surcharge_urban_pct_of_duty, stamp_surcharge_rural_pct_of_duty, registration_pct. A null value restores the default.',
+    input_schema: obj({ action: en(['get', 'set']), changes: { type: 'object', additionalProperties: { type: ['number', 'null'] } } }, ['action']),
+  },
+  {
     name: 'stamp_duty',
     description: 'Karnataka stamp duty, cess, surcharge and registration fee on a sale, plus the buyer\u2019s TDS under s.194-IA, from the sale price (and guidance value) in crore. Rates are defaults the firm\u2019s CA should confirm; say so when quoting.',
     input_schema: obj({ consideration_cr: num, guidance_cr: num, area: en(['urban', 'rural']) }, ['consideration_cr']),
@@ -1226,6 +1231,13 @@ export async function runTool(name: string, input: Record<string, unknown>, ctx:
       const err = errorOf(r)
       if (err) return fail('Approval action failed', err)
       return { content: json(r.json), step: { label: a === 'list' ? 'Read approvals' : a === 'request' ? 'Asked for approval' : `Approval ${String(i.decision ?? '').toLowerCase()}`, ok: true } }
+    }
+
+    case 'finance_rates': {
+      const r = i.action === 'set' ? await ctx.call('PUT', '/api/rates', i.changes ?? {}) : await ctx.call('GET', '/api/rates')
+      const err = errorOf(r)
+      if (err) return fail('Rates', err)
+      return { content: json(r.json), step: { label: i.action === 'set' ? 'Changed the statutory rates' : 'Read the statutory rates', ok: true } }
     }
 
     case 'stamp_duty': {

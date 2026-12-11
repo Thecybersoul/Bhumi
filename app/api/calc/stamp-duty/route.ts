@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { assertAdmin } from '@/lib/auth'
-import { stampDuty } from '@/lib/finance'
+import { loadRates, stampDuty } from '@/lib/finance'
 
 export const dynamic = 'force-dynamic'
 
@@ -10,6 +10,7 @@ export const dynamic = 'force-dynamic'
 export async function GET(req: NextRequest) {
   const denied = await assertAdmin()
   if (denied) return denied
+  await loadRates()
   const p = req.nextUrl.searchParams
   const consideration = Number(p.get('consideration_cr'))
   if (!(consideration > 0)) return NextResponse.json({ error: 'consideration_cr (the sale price in crore) is required' }, { status: 400 })

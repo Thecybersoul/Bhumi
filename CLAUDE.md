@@ -403,8 +403,9 @@ secret (`lib/meta-signed.ts`). Meta's deauthorize and data-deletion callbacks ar
 `lib/finance.ts` is the money engine: gross commission from `transactions.commission_type/value` (Percentage of
 `deal_value_cr`, or Flat in lakh), each agent's share from `contact_links.share_type/value` with TDS s.194H, expenses,
 invoices and payments, net to Bhumi. **Statutory rates (GST 18, TDS 194H 2, TDS 194-IA 1 at ₹50 L, Karnataka stamp duty 5
-+ cess 10% + surcharge 3%/2% of duty, registration 1) are defaults for the CA to confirm**; each has a `RATE_*` env
-override and every result returns the rates used. Routes: `/api/transactions/[id]/room` (offers, milestones seeded from
++ cess 10% + surcharge 3%/2% of duty, registration 1) were confirmed by the firm's CA in Dec 2026** and are editable: built-in
+defaults in `BUILT_IN`, overridden by `finance_rates` rows (migration 033, `/api/rates`, Claude tool `finance_rates`),
+loaded by `loadRates()` (30 s cache). Every result returns the rates used. Routes: `/api/transactions/[id]/room` (offers, milestones seeded from
 `MILESTONES`, finance), `/api/expenses`, `/api/invoices` (Draft → Issued → Part paid → Paid, numbers
 `BE/<FY>/0001`, CGST+SGST in Karnataka else IGST, `?summary=1` receivables), `/api/approvals` (the requester can
 never decide), `/api/calc/stamp-duty`. Claude tools: `deal_room`, `log_offer`, `update_milestone`,

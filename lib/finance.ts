@@ -11,7 +11,7 @@ import { createServiceClient } from './supabase'
 
 const num = (v: string | undefined, d: number) => (v !== undefined && v !== '' && Number.isFinite(Number(v)) ? Number(v) : d)
 
-export const RATES = {
+const BUILT_IN = {
   /** GST on brokerage (SAC 997221). */
   gst_pct: num(process.env.RATE_GST_PCT, 18),
   /** TDS under s.194H on commission paid to agents. */
@@ -29,7 +29,30 @@ export const RATES = {
   /** Registration fee, % of the same value. */
   registration_pct: num(process.env.RATE_REGISTRATION_PCT, 1),
 }
-export const RATES_NOTE = 'Default statutory rates, to be confirmed by your CA; each can be changed with a RATE_* setting on Vercel.'
+export const RATES: typeof BUILT_IN = { ...BUILT_IN }
+export const rateDefaults = () => ({ ...BUILT_IN }) as Record<string, number>
+export const RATE_KEYS: { key: keyof typeof BUILT_IN; label: string; unit: string }[] = [
+  { key: 'gst_pct', label: 'GST on commission', unit: '%' },
+  { key: 'tds_194h_pct', label: 'TDS on agent commission (194H)', unit: '%' },
+  { key: 'tds_194ia_pct', label: 'Buyer TDS on property (194-IA)', unit: '%' },
+  { key: 'tds_194ia_threshold_cr', label: '194-IA applies from', unit: '₹ Cr' },
+  { key: 'stamp_duty_pct', label: 'Stamp duty', unit: '%' },
+  { key: 'stamp_cess_pct_of_duty', label: 'Cess (of the duty)', unit: '%' },
+  { key: 'stamp_surcharge_urban_pct_of_duty', label: 'Surcharge, urban (of the duty)', unit: '%' },
+  { key: 'stamp_surcharge_rural_pct_of_duty', label: 'Surcharge, rural (of the duty)', unit: '%' },
+  { key: 'registration_pct', label: 'Registration fee', unit: '%' },
+]
+let ratesAt = 0
+/** Overlay the team's saved rates (finance_rates) on the built-in ones. Cached for 30 s. */
+export async function loadRates(force = false) {
+  if (!force && Date.now() - ratesAt < 30_000) return RATES
+  ratesAt = Date.now()
+  Object.assign(RATES, BUILT_IN)
+  const { data } = await createServiceClient().from('finance_rates').select('key, value')
+  for (const r of data ?? []) if (r.key in RATES) (RATES as Record<string, number>)[r.key] = Number(r.value)
+  return RATES
+}
+export const RATES_NOTE = 'Statutory rates as set under Finance rates (confirmed by the firm\'s CA).'
 
 const CR = 1e7
 const LAKH = 1e5
@@ -103,6 +126,7 @@ export const MILESTONES: { key: string; label: string; onlyIf?: (dealCr: number)
 
 /** The deal's milestones, creating any missing from the template (never duplicates). */
 export async function milestonesFor(transactionId: string, dealCr: number, by: string) {
+  await loadRates()
   const sb = createServiceClient()
   const rows = MILESTONES.filter((m) => !m.onlyIf || m.onlyIf(dealCr)).map((m, i) => ({ transaction_id: transactionId, key: m.key, label: m.label, sort: (i + 1) * 10, updated_by: by }))
   await sb.from('deal_milestones').upsert(rows, { onConflict: 'transaction_id,key', ignoreDuplicates: true })
@@ -145,6 +169,7 @@ export function agentShareInr(link: Row, deal: Row, gross: number) {
 
 /** The deal's money in one place. */
 export async function dealFinance(transactionId: string) {
+  await loadRates()
   const sb = createServiceClient()
   const { data: deal } = await sb.from('transactions').select('*').eq('id', transactionId).maybeSingle()
   if (!deal) return null
